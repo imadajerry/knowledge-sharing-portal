@@ -100,11 +100,13 @@ final class SyllabusSplitter {
           && (title.equalsIgnoreCase(CONTINUED_TITLE)
               || title.equalsIgnoreCase(previous.path("title").asText("").trim()));
       if (continues) {
-        for (String field : List.of("topics", "learningObjectives", "suggestedResources")) {
+        for (String field : List.of("topics", "learningObjectives", "keyTerms", "suggestedResources")) {
           appendUnique(previous, field, module.path(field));
         }
         double weight = previous.path("weightagePercent").asDouble(0) + module.path("weightagePercent").asDouble(0);
         previous.put("weightagePercent", weight);
+        double hours = previous.path("estimatedHours").asDouble(0) + module.path("estimatedHours").asDouble(0);
+        if (hours > 0) previous.put("estimatedHours", hours);
       } else if (title.equalsIgnoreCase(CONTINUED_TITLE)) {
         module.put("title", "Introduction");
         merged.add(module);

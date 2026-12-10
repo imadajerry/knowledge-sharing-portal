@@ -89,6 +89,8 @@ public class OllamaService {
     List<String> parts = SyllabusSplitter.split(text, chunkChars);
     ArrayNode modules = MAPPER.createArrayNode();
     StringBuilder raw = new StringBuilder();
+    ObjectNode courseInfo = MAPPER.createObjectNode();
+    Set<String> prerequisites = new java.util.LinkedHashSet<>();
 
     for (int i = 0; i < parts.size(); i++) {
       LlmJson result = generateJson(syllabusPrompt(parts.get(i), i + 1, parts.size()));
@@ -100,6 +102,14 @@ public class OllamaService {
         String where = parts.size() > 1 ? " (part " + (i + 1) + " of " + parts.size() + ")" : "";
         return GeneratedJson.failed(raw.isEmpty() ? null : raw.toString(), fallback, result.error() + where);
       }
+      for (String field : List.of("courseTitle", "overview")) {
+        String value = result.json().path(field).asText("").trim();
+        if (!value.isEmpty() && !courseInfo.has(field)) courseInfo.put(field, value);
+      }
+      result.json().path("prerequisites").forEach(p -> {
+        String value = p.asText("").trim();
+        if (!value.isEmpty()) prerequisites.add(value);
+      });
       JsonNode partModules = result.json().path("modules");
       if (partModules.isArray()) partModules.forEach(modules::add);
     }
@@ -111,6 +121,10 @@ public class OllamaService {
     SyllabusSplitter.normaliseWeightage(merged);
 
     ObjectNode root = MAPPER.createObjectNode();
+    root.put("courseTitle", courseInfo.path("courseTitle").asText(""));
+    root.put("overview", courseInfo.path("overview").asText(""));
+    ArrayNode prereqs = root.putArray("prerequisites");
+    prerequisites.forEach(prereqs::add);
     root.set("modules", merged);
     log.info("Syllabus extracted: {} modules from {} chars in {} part(s)", merged.size(), text.length(), parts.size());
     return new GeneratedJson(raw.toString(), root.toString(), null);
@@ -131,6 +145,9 @@ public class OllamaService {
 
         Output ONLY valid JSON — no explanation, no markdown, no code fences. Use this schema:
         {
+          "courseTitle": "<course name as written, or empty string if not stated>",
+          "overview": "<two or three sentences describing what the whole course covers>",
+          "prerequisites": ["<prerequisite course or skill stated in the syllabus>"],
           "modules": [
             {
               "title": "<Unit/Module title exactly as written, e.g. Unit I: Introduction to Python>",
@@ -140,7 +157,10 @@ public class OllamaService {
                 "<subtopic exactly as written>"
               ],
               "learningObjectives": ["<objective verbatim from syllabus>"],
-              "summary": "<one sentence describing what this unit covers>",
+              "summary": "<two sentences describing what this unit covers and why it matters>",
+              "keyTerms": ["<important technical term from this unit>"],
+              "difficulty": "<Introductory | Intermediate | Advanced>",
+              "estimatedHours": <lecture hours if stated, otherwise 0>,
               "suggestedResources": ["<textbook or reference listed in syllabus>"]
             }
           ]
@@ -152,6 +172,8 @@ public class OllamaService {
         - Copy topic names verbatim — do not rephrase.
         - If the syllabus has 5 units, the modules array must have exactly 5 objects.
         - suggestedResources should list actual book/reference names from the syllabus if present.
+        - summary, overview, keyTerms and difficulty are the only fields you may write in your own words;
+          keyTerms should be 3 to 8 terms taken from the unit's topics.
         - weightagePercent should reflect stated hours or marks; use 0 when nothing is stated.
         - Do NOT output anything outside the JSON object.
         """ + partNote + "\nSyllabus text:\n" + syllabusPart;
