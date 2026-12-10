@@ -23,4 +23,6 @@ quickquery:
   gemini-model: ${GEMINI_MODEL:gemini-flash-latest}
   ollama-url: ${OLLAMA_URL:http://localhost:11434}
   ollama-model: ${OLLAMA_MODEL:llama3.1}
+  gemini-embedding-model: ${GEMINI_EMBEDDING_MODEL:gemini-embedding-001}
+  ollama-embedding-model: ${OLLAMA_EMBEDDING_MODEL:nomic-embed-text}
   cors-origins: ${CORS_ORIGINS:http://localhost:5173,http://localhost:5174}

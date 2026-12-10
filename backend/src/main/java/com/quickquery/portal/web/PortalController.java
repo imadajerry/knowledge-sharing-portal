@@ -7,6 +7,7 @@ import com.quickquery.portal.service.ContentGenerationService;
 import com.quickquery.portal.service.FileStorageService;
 import com.quickquery.portal.service.FileStorageService.StoredFile;
 import com.quickquery.portal.service.OllamaService;
+import com.quickquery.portal.service.RetrievalService;
 import jakarta.validation.Valid;
 import java.time.LocalDate;
 import java.util.List;
@@ -35,12 +36,14 @@ public class PortalController {
   private final FileStorageService fileStorage;
   private final OllamaService ollama;
   private final ContentGenerationService contentGeneration;
+  private final RetrievalService retrieval;
 
-  public PortalController(PortalRepository repository, FileStorageService fileStorage, OllamaService ollama, ContentGenerationService contentGeneration) {
+  public PortalController(PortalRepository repository, FileStorageService fileStorage, OllamaService ollama, ContentGenerationService contentGeneration, RetrievalService retrieval) {
     this.repository = repository;
     this.fileStorage = fileStorage;
     this.ollama = ollama;
     this.contentGeneration = contentGeneration;
+    this.retrieval = retrieval;
   }
 
   @GetMapping("/classes")
@@ -161,7 +164,11 @@ public class PortalController {
   ) {
     requireSubjectAccess(user, subjectId);
     StoredFile storedFile = fileStorage.store(subjectId, file);
-    return repository.saveMaterial(subjectId, user.id(), title == null || title.isBlank() ? storedFile.fileName() : title, storedFile.fileName(), storedFile.contentType(), storedFile.storagePath(), storedFile.extractedText());
+    Material material = repository.saveMaterial(subjectId, user.id(), title == null || title.isBlank() ? storedFile.fileName() : title, storedFile.fileName(), storedFile.contentType(), storedFile.storagePath(), storedFile.extractedText());
+    if (isTeacher(user) || isAdmin(user)) {
+      retrieval.reindexSubjectAsync(subjectId);  // make the material searchable by the AI assistant
+    }
+    return material;
   }
 
   @GetMapping("/subjects/{subjectId}/materials")
@@ -187,6 +194,7 @@ public class PortalController {
       int count = repository.populateSyllabusTopics(contentId, updated.subjectId());
       log.debug("Populated {} syllabus topics for content={}", count, contentId);
     }
+    retrieval.reindexSubjectAsync(updated.subjectId());  // keep the AI assistant's index in sync
     return updated;
   }
 
@@ -277,9 +285,13 @@ public class PortalController {
     if ("llm".equals(conversation.scope())) {
       String subjectTitle = repository.findSubject(conversation.subjectId())
           .map(s -> s.title()).orElse(null);
+      List<OllamaService.Turn> history = conversation.messages().stream()
+          .map(m -> new OllamaService.Turn(m.senderType(), m.content()))
+          .toList();
       String answer = ollama.answerStudentQuestion(
           request.content(), subjectTitle,
-          repository.approvedContentContext(conversation.subjectId()));
+          retrieval.retrieve(conversation.subjectId(), request.content()),
+          history);
       repository.addMessage(conversationId, null, "llm", answer);
     }
     return userMessage;

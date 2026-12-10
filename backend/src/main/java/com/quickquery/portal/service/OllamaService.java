@@ -5,13 +5,10 @@ import com.fasterxml.jackson.databind.ObjectMapper;
 import com.fasterxml.jackson.databind.node.ArrayNode;
 import com.fasterxml.jackson.databind.node.ObjectNode;
 import com.quickquery.portal.config.QuickQueryProperties;
-import java.util.ArrayList;
-import java.util.Arrays;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
-import java.util.stream.Collectors;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.http.MediaType;
@@ -37,14 +34,8 @@ public class OllamaService {
   private static final int OLLAMA_NUM_CTX = 16_384;
   private static final int OLLAMA_NUM_PREDICT = 8_192;
 
-  /** Maximum chars of Q&A context assembled from approved materials. */
-  private static final int QA_CONTEXT_MAX_CHARS = 6_000;
-
-  /** Approximate size of each chunk when splitting approved context (improvement 7). */
-  private static final int CHUNK_SIZE = 500;
-
-  /** Number of top-scoring chunks used as Q&A context (improvement 7). */
-  private static final int TOP_CHUNKS = 8;
+  /** Number of previous conversation turns included for follow-up questions. */
+  private static final int HISTORY_TURNS = 6;
 
   private final RestClient restClient;
   private final RestClient geminiRestClient;
@@ -179,30 +170,75 @@ public class OllamaService {
         """ + partNote + "\nSyllabus text:\n" + syllabusPart;
   }
 
+  /** A previous turn of the conversation, oldest first. */
+  public record Turn(String role, String content) {}
+
   /**
-   * Improvement 7: Answer a student question using chunked, relevance-ranked approved context
-   * instead of passing the full raw JSON blob.
+   * Answers a student question with retrieval-augmented generation: the most relevant chunks
+   * of approved course content are given to the model as numbered sources, and the model is
+   * asked to cite them. Recent conversation turns are included so follow-up questions work.
    */
-  public String answerStudentQuestion(String question, String subjectTitle, String approvedContextRaw) {
-    // If there's no approved content at all, don't let the LLM hallucinate a random course
-    if (approvedContextRaw == null || approvedContextRaw.isBlank()) {
+  public String answerStudentQuestion(String question, String subjectTitle,
+      List<RetrievalService.Retrieved> sources, List<Turn> history) {
+    if (sources == null || sources.isEmpty()) {
       return "No approved course materials are available yet for this subject. " +
           "Please ask your teacher to upload and approve the syllabus content before using the AI assistant.";
     }
 
-    String relevantContext = buildRelevantContext(question, approvedContextRaw);
+    StringBuilder context = new StringBuilder();
+    for (int i = 0; i < sources.size(); i++) {
+      RetrievalService.Retrieved s = sources.get(i);
+      context.append("[").append(i + 1).append("] ")
+          .append("material".equals(s.sourceType()) ? "Course material: " : "Syllabus: ")
+          .append(s.sourceTitle()).append('\n')
+          .append(s.content().strip()).append("\n\n");
+    }
+
+    StringBuilder conversation = new StringBuilder();
+    if (history != null) {
+      List<Turn> recent = history.subList(Math.max(0, history.size() - HISTORY_TURNS), history.size());
+      for (Turn turn : recent) {
+        conversation.append("llm".equals(turn.role()) ? "Assistant: " : "Student: ")
+            .append(abbreviate(turn.content(), 800).strip()).append('\n');
+      }
+    }
 
     String prompt = """
-        You are a helpful teaching assistant for the course "%s".
-        Answer the student's question using ONLY the course context provided below.
-        Do NOT use your general knowledge — if the context does not cover the topic,
-        say "This topic is not covered in the approved course materials" instead of guessing.
+        You are a friendly, precise teaching assistant for the course "%s".
 
-        Course context:
-        """ .formatted(subjectTitle != null ? subjectTitle : "Unknown Course")
-        + "\n" + relevantContext + "\n\nStudent question:\n" + question;
+        Answer the student's question using the numbered course sources below.
+        - Base your answer on the sources and cite them inline like [1] or [2][3].
+        - You may add brief general explanations or examples to make a concept clearer,
+          but keep them consistent with the sources and do not cite them.
+        - If the sources do not cover the question at all, say "This topic is not covered in the
+          approved course materials" and, if relevant, name the closest unit that is covered.
+        - Keep answers focused: a short explanation, then bullet points or steps if helpful.
+          Use Markdown formatting.
 
-    return generateText(prompt, "I could not reach the local LLM. Please ask your teacher to clarify this question.");
+        Course sources:
+        %s
+        """.formatted(subjectTitle != null ? subjectTitle : "Unknown Course", context.toString().strip())
+        + (conversation.isEmpty() ? "" : "\nConversation so far:\n" + conversation)
+        + "\nStudent question:\n" + question + "\n\nAnswer:";
+
+    String answer = generateText(prompt, null);
+    if (answer == null) {
+      return "I could not reach the AI model right now. Please try again in a moment or ask your teacher.";
+    }
+    return answer.strip() + sourcesFooter(answer, sources);
+  }
+
+  /** Lists the sources the answer actually cited, so students can find them in the course. */
+  static String sourcesFooter(String answer, List<RetrievalService.Retrieved> sources) {
+    java.util.LinkedHashSet<String> cited = new java.util.LinkedHashSet<>();
+    java.util.regex.Matcher m = java.util.regex.Pattern.compile("\\[(\\d{1,2})]").matcher(answer);
+    while (m.find()) {
+      int n = Integer.parseInt(m.group(1));
+      if (n >= 1 && n <= sources.size()) {
+        cited.add("[" + n + "] " + sources.get(n - 1).sourceTitle());
+      }
+    }
+    return cited.isEmpty() ? "" : "\n\n**Sources:** " + String.join(" · ", cited);
   }
 
   public boolean hasGemini() {
@@ -221,107 +257,6 @@ public class OllamaService {
       log.warn("Ollama health check failed: {}", e.getMessage());
       return false;
     }
-  }
-
-  // -------------------------------------------------------------------------
-  // Improvement 7: context chunking & relevance ranking
-  // -------------------------------------------------------------------------
-
-  /**
-   * Splits the raw approved-content JSON blobs into ~500-char text chunks,
-   * scores each chunk against the question's keywords, and returns the top-N
-   * chunks concatenated (up to {@link #QA_CONTEXT_MAX_CHARS} chars).
-   */
-  private String buildRelevantContext(String question, String rawJson) {
-    if (rawJson == null || rawJson.isBlank()) return "";
-
-    Set<String> keywords = extractKeywords(question);
-    List<String> chunks = new ArrayList<>();
-
-    // rawJson may be multiple JSON blobs concatenated with newlines
-    for (String blob : rawJson.split("\\n\\n+")) {
-      chunks.addAll(splitToChunks(flattenJsonToText(blob)));
-    }
-
-    if (chunks.isEmpty()) return abbreviate(rawJson, QA_CONTEXT_MAX_CHARS);
-
-    // Score each chunk by keyword overlap (simple TF-style)
-    record Scored(String text, long score) {}
-    List<Scored> scored = chunks.stream()
-        .map(chunk -> {
-          String lower = chunk.toLowerCase();
-          long hits = keywords.stream().filter(lower::contains).count();
-          return new Scored(chunk, hits);
-        })
-        .sorted((a, b) -> Long.compare(b.score(), a.score()))
-        .toList();
-
-    StringBuilder context = new StringBuilder();
-    for (int i = 0; i < Math.min(TOP_CHUNKS, scored.size()); i++) {
-      String chunk = scored.get(i).text();
-      if (context.length() + chunk.length() > QA_CONTEXT_MAX_CHARS) break;
-      context.append(chunk).append("\n\n");
-    }
-    return context.toString().trim();
-  }
-
-  /** Very lightweight keyword extractor — splits on whitespace and removes stop words. */
-  private Set<String> extractKeywords(String question) {
-    Set<String> stopWords = Set.of(
-        "a", "an", "the", "is", "are", "was", "were", "be", "been", "being",
-        "have", "has", "had", "do", "does", "did", "will", "would", "could", "should",
-        "what", "how", "why", "when", "where", "who", "which", "that", "this",
-        "i", "me", "my", "you", "your", "we", "our", "in", "on", "at", "to", "of",
-        "and", "or", "but", "not", "for", "with", "can", "please", "explain"
-    );
-    return Arrays.stream(question.toLowerCase().split("[^a-z0-9]+"))
-        .filter(w -> w.length() > 2 && !stopWords.contains(w))
-        .collect(Collectors.toSet());
-  }
-
-  /** Flatten a JSON blob to a plain-text string that is useful for context. */
-  private String flattenJsonToText(String jsonBlob) {
-    try {
-      JsonNode root = MAPPER.readTree(jsonBlob);
-      StringBuilder sb = new StringBuilder();
-      flattenNode(root, sb);
-      return sb.toString().trim();
-    } catch (Exception e) {
-      return jsonBlob;
-    }
-  }
-
-  private void flattenNode(JsonNode node, StringBuilder sb) {
-    if (node.isTextual()) {
-      sb.append(node.asText()).append(' ');
-    } else if (node.isArray()) {
-      node.forEach(child -> flattenNode(child, sb));
-    } else if (node.isObject()) {
-      node.fields().forEachRemaining(entry -> {
-        sb.append(entry.getKey()).append(": ");
-        flattenNode(entry.getValue(), sb);
-        sb.append('\n');
-      });
-    } else if (!node.isNull()) {
-      sb.append(node.asText()).append(' ');
-    }
-  }
-
-  /** Split a long text into chunks of roughly {@link #CHUNK_SIZE} chars at sentence boundaries. */
-  private List<String> splitToChunks(String text) {
-    List<String> chunks = new ArrayList<>();
-    if (text == null || text.isBlank()) return chunks;
-    String[] sentences = text.split("(?<=[.!?\\n])\\s+");
-    StringBuilder current = new StringBuilder();
-    for (String sentence : sentences) {
-      if (current.length() + sentence.length() > CHUNK_SIZE && !current.isEmpty()) {
-        chunks.add(current.toString().trim());
-        current = new StringBuilder();
-      }
-      current.append(sentence).append(' ');
-    }
-    if (!current.isEmpty()) chunks.add(current.toString().trim());
-    return chunks;
   }
 
   // -------------------------------------------------------------------------
