@@ -2,6 +2,8 @@ package com.quickquery.portal.service;
 
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
+import com.fasterxml.jackson.databind.node.ArrayNode;
+import com.fasterxml.jackson.databind.node.ObjectNode;
 import com.quickquery.portal.config.QuickQueryProperties;
 import java.util.ArrayList;
 import java.util.Arrays;
@@ -22,8 +24,18 @@ public class OllamaService {
   private static final Logger log = LoggerFactory.getLogger(OllamaService.class);
   private static final ObjectMapper MAPPER = new ObjectMapper();
 
-  /** Maximum chars of syllabus text forwarded to the LLM. */
-  private static final int SYLLABUS_MAX_CHARS = 12_000;
+  /** Default Gemini model alias; always points at Google's current Flash model. */
+  static final String DEFAULT_GEMINI_MODEL = "gemini-flash-latest";
+
+  /** Max syllabus chars per Gemini request (~15k tokens in, leaves ample room for JSON out). */
+  private static final int GEMINI_SYLLABUS_CHUNK_CHARS = 60_000;
+
+  /** Max syllabus chars per Ollama request, sized to fit {@link #OLLAMA_NUM_CTX} with the output. */
+  private static final int OLLAMA_SYLLABUS_CHUNK_CHARS = 8_000;
+
+  private static final int GEMINI_MAX_OUTPUT_TOKENS = 32_768;
+  private static final int OLLAMA_NUM_CTX = 16_384;
+  private static final int OLLAMA_NUM_PREDICT = 8_192;
 
   /** Maximum chars of Q&A context assembled from approved materials. */
   private static final int QA_CONTEXT_MAX_CHARS = 6_000;
@@ -59,14 +71,60 @@ public class OllamaService {
   // -------------------------------------------------------------------------
 
   /**
-   * Improvement 5: Ask the LLM to produce a flattened modules-only schema.
+   * Extracts a structured {@code {"modules":[…]}} outline from the syllabus text.
    *
-   * @return a {@link GeneratedJson} containing the raw LLM output and a normalised JSON string
-   *         that always conforms to {@code {"modules":[…]}}. The raw string is stored for
-   *         debugging; the normalised string is stored as {@code content_json} (improvement 6).
+   * <p>The whole syllabus is processed: long documents are split at Unit/Module/Chapter
+   * headings into parts that fit the model's context window, each part is extracted
+   * separately, and the resulting modules are merged. If any part fails, the result is
+   * marked as failed (with the reason) instead of silently returning placeholder content.
    */
   public GeneratedJson generateSyllabusContent(String syllabusText) {
-    String prompt = """
+    String text = syllabusText == null ? "" : syllabusText.strip();
+    String fallback = fallbackSyllabusJson(text);
+    if (text.isBlank()) {
+      return GeneratedJson.failed(null, fallback, "No text could be extracted from the syllabus file.");
+    }
+
+    int chunkChars = hasGemini() ? GEMINI_SYLLABUS_CHUNK_CHARS : OLLAMA_SYLLABUS_CHUNK_CHARS;
+    List<String> parts = SyllabusSplitter.split(text, chunkChars);
+    ArrayNode modules = MAPPER.createArrayNode();
+    StringBuilder raw = new StringBuilder();
+
+    for (int i = 0; i < parts.size(); i++) {
+      LlmJson result = generateJson(syllabusPrompt(parts.get(i), i + 1, parts.size()));
+      if (result.raw() != null) {
+        if (!raw.isEmpty()) raw.append("\n\n");
+        raw.append(result.raw());
+      }
+      if (result.json() == null) {
+        String where = parts.size() > 1 ? " (part " + (i + 1) + " of " + parts.size() + ")" : "";
+        return GeneratedJson.failed(raw.isEmpty() ? null : raw.toString(), fallback, result.error() + where);
+      }
+      JsonNode partModules = result.json().path("modules");
+      if (partModules.isArray()) partModules.forEach(modules::add);
+    }
+
+    ArrayNode merged = SyllabusSplitter.mergeContinuedModules(modules);
+    if (merged.isEmpty()) {
+      return GeneratedJson.failed(raw.toString(), fallback, "The AI response did not contain any modules.");
+    }
+    SyllabusSplitter.normaliseWeightage(merged);
+
+    ObjectNode root = MAPPER.createObjectNode();
+    root.set("modules", merged);
+    log.info("Syllabus extracted: {} modules from {} chars in {} part(s)", merged.size(), text.length(), parts.size());
+    return new GeneratedJson(raw.toString(), root.toString(), null);
+  }
+
+  private String syllabusPrompt(String syllabusPart, int partNumber, int totalParts) {
+    String partNote = totalParts <= 1 ? "" : """
+
+        NOTE: The syllabus is long, so you are seeing part %d of %d. Extract ONLY the units in this part.
+        If this part starts in the middle of a unit (no unit heading before the first topics),
+        put those topics in a module whose title is exactly "(continued)".
+        """.formatted(partNumber, totalParts);
+
+    return """
         You are a curriculum data extractor. Your ONLY job is to read the syllabus below and
         convert it into JSON. Do NOT summarize, do NOT paraphrase, do NOT invent content.
         Copy topic names and subtopics exactly as they appear in the syllabus.
@@ -94,14 +152,9 @@ public class OllamaService {
         - Copy topic names verbatim — do not rephrase.
         - If the syllabus has 5 units, the modules array must have exactly 5 objects.
         - suggestedResources should list actual book/reference names from the syllabus if present.
-        - weightagePercent values must sum to approximately 100.
+        - weightagePercent should reflect stated hours or marks; use 0 when nothing is stated.
         - Do NOT output anything outside the JSON object.
-
-        Syllabus text:
-        """ + "\n" + abbreviate(syllabusText, SYLLABUS_MAX_CHARS);
-
-    String fallback = fallbackSyllabusJson(syllabusText);
-    return generateJsonWithRaw(prompt, fallback);
+        """ + partNote + "\nSyllabus text:\n" + syllabusPart;
   }
 
   /**
@@ -253,16 +306,24 @@ public class OllamaService {
   // Core LLM methods (Gemini + Ollama hybrid)
   // -------------------------------------------------------------------------
 
-  /**
-   * Generates structured JSON using Gemini Flash (if configured) or Ollama.
-   *
-   * @return a {@link GeneratedJson} containing the raw LLM output and normalized JSON string.
-   */
-  private GeneratedJson generateJsonWithRaw(String prompt, String fallbackJson) {
+  /** Result of a JSON generation call: parsed JSON on success, otherwise an error reason. */
+  record LlmJson(String raw, JsonNode json, String error) {
+    static LlmJson ok(String raw, JsonNode json) { return new LlmJson(raw, json, null); }
+    static LlmJson fail(String raw, String error) { return new LlmJson(raw, null, error); }
+  }
+
+  /** Generates structured JSON using Gemini (if configured, falling back to Ollama) or Ollama. */
+  private LlmJson generateJson(String prompt) {
     if (hasGemini()) {
-      return generateGeminiJson(prompt, fallbackJson);
+      LlmJson gemini = generateGeminiJson(prompt);
+      if (gemini.json() != null) return gemini;
+      log.warn("Gemini JSON generation failed: {}. Trying Ollama.", gemini.error());
+      LlmJson ollama = generateOllamaJson(prompt);
+      if (ollama.json() != null) return ollama;
+      return LlmJson.fail(gemini.raw() != null ? gemini.raw() : ollama.raw(),
+          "Gemini: " + gemini.error() + " | Ollama: " + ollama.error());
     }
-    return generateOllamaJsonWithRaw(prompt, fallbackJson);
+    return generateOllamaJson(prompt);
   }
 
   private String generateText(String prompt, String fallback) {
@@ -272,118 +333,90 @@ public class OllamaService {
     return generateOllamaText(prompt, fallback);
   }
 
-  private GeneratedJson generateGeminiJson(String prompt, String fallbackJson) {
-    try {
-      String model = properties.geminiModel() != null && !properties.geminiModel().isBlank()
-          ? properties.geminiModel()
-          : "gemini-1.5-flash";
+  private String geminiModel() {
+    return properties.geminiModel() != null && !properties.geminiModel().isBlank()
+        ? properties.geminiModel()
+        : DEFAULT_GEMINI_MODEL;
+  }
 
-      Map<String, Object> part = Map.of("text", prompt);
-      Map<String, Object> content = Map.of("parts", List.of(part));
+  /** Calls Gemini generateContent and returns the parsed response envelope. */
+  private JsonNode callGemini(String prompt, Map<String, Object> generationConfig) throws Exception {
+    Map<String, Object> request = Map.of(
+        "contents", List.of(Map.of("parts", List.of(Map.of("text", prompt)))),
+        "generationConfig", generationConfig
+    );
+    String responseBody = geminiRestClient.post()
+        .uri("/v1beta/models/" + geminiModel() + ":generateContent")
+        .header("x-goog-api-key", properties.geminiApiKey())
+        .contentType(MediaType.APPLICATION_JSON)
+        .body(request)
+        .retrieve()
+        .body(String.class);
+    if (responseBody == null || responseBody.isBlank()) return MAPPER.createObjectNode();
+    return MAPPER.readTree(responseBody);
+  }
+
+  /** Concatenates all text parts of the first candidate (Gemini can split output across parts). */
+  private static String geminiText(JsonNode candidate) {
+    StringBuilder sb = new StringBuilder();
+    for (JsonNode part : candidate.path("content").path("parts")) {
+      if (part.path("thought").asBoolean(false)) continue;
+      sb.append(part.path("text").asText(""));
+    }
+    return sb.toString();
+  }
+
+  private LlmJson generateGeminiJson(String prompt) {
+    try {
       Map<String, Object> generationConfig = Map.of(
           "temperature", 0.1,
+          "maxOutputTokens", GEMINI_MAX_OUTPUT_TOKENS,
           "responseMimeType", "application/json"
       );
-
-      Map<String, Object> request = Map.of(
-          "contents", List.of(content),
-          "generationConfig", generationConfig
-      );
-
-      String responseBody = geminiRestClient.post()
-          .uri("/v1beta/models/" + model + ":generateContent?key=" + properties.geminiApiKey())
-          .contentType(MediaType.APPLICATION_JSON)
-          .body(request)
-          .retrieve()
-          .body(String.class);
-
-      if (responseBody == null || responseBody.isBlank()) {
-        log.warn("Gemini returned empty body; trying Ollama/fallback");
-        return generateOllamaJsonWithRaw(prompt, fallbackJson);
-      }
-
-      JsonNode responseNode = MAPPER.readTree(responseBody);
-      JsonNode candidates = responseNode.path("candidates");
+      JsonNode response = callGemini(prompt, generationConfig);
+      JsonNode candidates = response.path("candidates");
       if (!candidates.isArray() || candidates.isEmpty()) {
-        log.warn("Gemini returned no candidates; trying Ollama/fallback");
-        return generateOllamaJsonWithRaw(prompt, fallbackJson);
+        String blocked = response.path("promptFeedback").path("blockReason").asText("");
+        return LlmJson.fail(null, blocked.isBlank() ? "Gemini returned no candidates" : "Gemini blocked the prompt: " + blocked);
       }
-
-      String raw = candidates.get(0).path("content").path("parts").get(0).path("text").asText(null);
-      if (raw == null || raw.isBlank()) {
-        log.warn("Gemini response text is blank; trying Ollama/fallback");
-        return generateOllamaJsonWithRaw(prompt, fallbackJson);
+      JsonNode candidate = candidates.get(0);
+      String raw = geminiText(candidate);
+      String finishReason = candidate.path("finishReason").asText("");
+      if ("MAX_TOKENS".equals(finishReason)) {
+        return LlmJson.fail(raw, "Gemini output hit the token limit before finishing");
       }
-
-      // Validate JSON
-      try {
-        MAPPER.readTree(raw);
-      } catch (Exception parseEx) {
-        log.warn("Gemini output is not valid JSON (using fallback). Raw: {}", raw);
-        return new GeneratedJson(raw, fallbackJson);
+      if (raw.isBlank()) {
+        return LlmJson.fail(null, "Gemini returned an empty response (finishReason=" + finishReason + ")");
       }
-
-      log.info("Successfully extracted syllabus JSON via Gemini model {}", model);
-      return new GeneratedJson(raw, raw);
-
+      JsonNode json = parseLlmJson(raw);
+      if (json == null) return LlmJson.fail(raw, "Gemini output was not valid JSON");
+      log.info("Extracted JSON via Gemini model {}", geminiModel());
+      return LlmJson.ok(raw, json);
     } catch (Exception e) {
-      log.warn("Gemini JSON generation failed (falling back to Ollama or default): {}", e.getMessage());
-      return generateOllamaJsonWithRaw(prompt, fallbackJson);
+      return LlmJson.fail(null, "Gemini request failed (model " + geminiModel() + "): " + abbreviate(e.getMessage(), 300));
     }
   }
 
   private String generateGeminiText(String prompt, String fallback) {
     try {
-      String model = properties.geminiModel() != null && !properties.geminiModel().isBlank()
-          ? properties.geminiModel()
-          : "gemini-1.5-flash";
-
-      Map<String, Object> part = Map.of("text", prompt);
-      Map<String, Object> content = Map.of("parts", List.of(part));
-      Map<String, Object> generationConfig = Map.of(
-          "temperature", 0.3
-      );
-
-      Map<String, Object> request = Map.of(
-          "contents", List.of(content),
-          "generationConfig", generationConfig
-      );
-
-      String responseBody = geminiRestClient.post()
-          .uri("/v1beta/models/" + model + ":generateContent?key=" + properties.geminiApiKey())
-          .contentType(MediaType.APPLICATION_JSON)
-          .body(request)
-          .retrieve()
-          .body(String.class);
-
-      if (responseBody == null || responseBody.isBlank()) {
-        return generateOllamaText(prompt, fallback);
-      }
-
-      JsonNode responseNode = MAPPER.readTree(responseBody);
-      JsonNode candidates = responseNode.path("candidates");
+      JsonNode response = callGemini(prompt, Map.of("temperature", 0.3, "maxOutputTokens", 8192));
+      JsonNode candidates = response.path("candidates");
       if (!candidates.isArray() || candidates.isEmpty()) {
         return generateOllamaText(prompt, fallback);
       }
-
-      String text = candidates.get(0).path("content").path("parts").get(0).path("text").asText(null);
-      return text == null || text.isBlank() ? generateOllamaText(prompt, fallback) : text;
-
+      String text = geminiText(candidates.get(0));
+      return text.isBlank() ? generateOllamaText(prompt, fallback) : text;
     } catch (Exception e) {
       log.warn("Gemini text generation failed (falling back to Ollama or default): {}", e.getMessage());
       return generateOllamaText(prompt, fallback);
     }
   }
 
-  /**
-   * Improvement 6: returns both the raw LLM string AND the validated/normalised JSON
-   * so the caller can persist both separately.
-   */
-  private GeneratedJson generateOllamaJsonWithRaw(String prompt, String fallbackJson) {
+  private LlmJson generateOllamaJson(String prompt) {
     try {
       Map<String, Object> options = new LinkedHashMap<>();
-      options.put("num_ctx", 4096);
-      options.put("num_predict", 2048);
+      options.put("num_ctx", OLLAMA_NUM_CTX);
+      options.put("num_predict", OLLAMA_NUM_PREDICT);
       options.put("temperature", 0.1);
 
       Map<String, Object> request = new LinkedHashMap<>();
@@ -401,51 +434,59 @@ public class OllamaService {
           .body(String.class);
 
       if (responseBody == null || responseBody.isBlank()) {
-        log.warn("Ollama returned empty body; using fallback");
-        return new GeneratedJson(null, fallbackJson);
+        return LlmJson.fail(null, "Ollama returned an empty response");
       }
-
-      JsonNode responseNode;
-      try {
-        responseNode = MAPPER.readTree(responseBody);
-      } catch (Exception e) {
-        log.warn("Ollama response is not JSON ({} chars): {}…", responseBody.length(),
-            responseBody.substring(0, Math.min(300, responseBody.length())));
-        return new GeneratedJson(null, fallbackJson);
-      }
-
+      JsonNode responseNode = MAPPER.readTree(responseBody);
       if (responseNode.has("error")) {
-        log.warn("Ollama returned error: {}", responseNode.path("error").asText());
-        return new GeneratedJson(null, fallbackJson);
+        return LlmJson.fail(null, "Ollama error: " + responseNode.path("error").asText());
       }
-
-      String raw = responseNode.path("response").asText(null);
-      if (raw == null || raw.isBlank()) {
-        log.warn("Ollama response field is blank; using fallback");
-        return new GeneratedJson(null, fallbackJson);
+      String raw = responseNode.path("response").asText("");
+      if ("length".equals(responseNode.path("done_reason").asText(""))) {
+        return LlmJson.fail(raw, "Ollama output hit the token limit before finishing");
       }
-
-      try {
-        MAPPER.readTree(raw);
-      } catch (Exception parseEx) {
-        log.warn("LLM output is not valid JSON (using fallback). Raw: {}", raw);
-        return new GeneratedJson(raw, fallbackJson);
-      }
-
-      return new GeneratedJson(raw, raw);
-
+      if (raw.isBlank()) return LlmJson.fail(null, "Ollama returned an empty response");
+      JsonNode json = parseLlmJson(raw);
+      if (json == null) return LlmJson.fail(raw, "Ollama output was not valid JSON");
+      return LlmJson.ok(raw, json);
     } catch (Exception e) {
-      log.warn("Ollama JSON generation failed (using fallback): {}", e.getMessage());
-      return new GeneratedJson(null, fallbackJson);
+      return LlmJson.fail(null, "Ollama request failed: " + abbreviate(e.getMessage(), 300));
+    }
+  }
+
+  /** Parses model output as JSON, tolerating markdown code fences or text around the object. */
+  static JsonNode parseLlmJson(String raw) {
+    if (raw == null) return null;
+    String s = raw.strip();
+    if (s.startsWith("```")) {
+      s = s.replaceFirst("^```[a-zA-Z]*\\s*", "").replaceFirst("\\s*```\\s*$", "");
+    }
+    try {
+      JsonNode node = MAPPER.readTree(s);
+      if (node != null && node.isObject()) return node;
+    } catch (Exception ignored) {
+      // try extracting the outermost object below
+    }
+    int start = s.indexOf('{');
+    int end = s.lastIndexOf('}');
+    if (start < 0 || end <= start) return null;
+    try {
+      JsonNode node = MAPPER.readTree(s.substring(start, end + 1));
+      return node != null && node.isObject() ? node : null;
+    } catch (Exception e) {
+      return null;
     }
   }
 
   private String generateOllamaText(String prompt, String fallback) {
     try {
+      Map<String, Object> options = new LinkedHashMap<>();
+      options.put("num_ctx", OLLAMA_NUM_CTX);
+
       Map<String, Object> request = new LinkedHashMap<>();
       request.put("model", properties.ollamaModel());
       request.put("prompt", prompt);
       request.put("stream", false);
+      request.put("options", options);
 
       JsonNode response = restClient.post()
           .uri("/api/generate")
@@ -511,5 +552,17 @@ public class OllamaService {
    * @param rawLlmResponse the unmodified string returned by Ollama (may be null on error/fallback)
    * @param contentJson    the validated JSON to store as {@code content_json}
    */
-  public record GeneratedJson(String rawLlmResponse, String contentJson) {}
+  /**
+   * Raw model output plus normalised JSON. {@code errorMessage} is non-null when generation
+   * failed and {@code contentJson} holds placeholder content instead.
+   */
+  public record GeneratedJson(String rawLlmResponse, String contentJson, String errorMessage) {
+    static GeneratedJson failed(String raw, String fallbackJson, String reason) {
+      return new GeneratedJson(raw, fallbackJson, reason);
+    }
+
+    public boolean isFailed() {
+      return errorMessage != null;
+    }
+  }
 }

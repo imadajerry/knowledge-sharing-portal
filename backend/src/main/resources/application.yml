@@ -20,7 +20,7 @@ quickquery:
   token-ttl-seconds: ${JWT_TTL_SECONDS:86400}
   upload-dir: ${UPLOAD_DIR:uploads}
   gemini-api-key: ${GEMINI_API_KEY:}
-  gemini-model: ${GEMINI_MODEL:gemini-1.5-flash}
+  gemini-model: ${GEMINI_MODEL:gemini-flash-latest}
   ollama-url: ${OLLAMA_URL:http://localhost:11434}
   ollama-model: ${OLLAMA_MODEL:llama3.1}
   cors-origins: ${CORS_ORIGINS:http://localhost:5173,http://localhost:5174}
