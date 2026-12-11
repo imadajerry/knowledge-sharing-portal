@@ -1,8 +1,9 @@
 import React, { useState } from 'react';
 import classNames from 'classnames';
-import { TrendingUp, AlertCircle, CheckCircle2, BarChart2 } from 'lucide-react';
+import { TrendingUp, AlertCircle, CheckCircle2, BarChart2, Sparkles, Loader2 } from 'lucide-react';
 import { useData } from '../../context';
-import type { UnderstandingLevel } from '../../types';
+import type { TeachingInsights, UnderstandingLevel } from '../../types';
+import { api } from '../../utils/api';
 
 const LEVELS: Array<{ value: UnderstandingLevel; label: string; score: number; color: string }> = [
   { value: 'lost',      label: 'Lost',      score: 1, color: 'border-red-300 hover:bg-red-50 data-[active=true]:bg-red-100 data-[active=true]:ring-red-400' },
@@ -26,6 +27,24 @@ const SentimentWidget: React.FC = () => {
   const [isCustom, setIsCustom] = useState(false);
   const [tags, setTags] = useState('');
   const [lastSubmission, setLastSubmission] = useState<UnderstandingLevel | null>(null);
+  const [insights, setInsights] = useState<TeachingInsights | null>(null);
+  const [insightsFor, setInsightsFor] = useState<string | null>(null);
+  const [insightsLoading, setInsightsLoading] = useState(false);
+  const [insightsError, setInsightsError] = useState<string | null>(null);
+
+  const loadInsights = async () => {
+    if (!activeCourseId) return;
+    setInsightsLoading(true);
+    setInsightsError(null);
+    try {
+      setInsights(await api.teachingInsights(activeCourseId));
+      setInsightsFor(activeCourseId);
+    } catch (err) {
+      setInsightsError(err instanceof Error ? err.message : 'Could not generate insights.');
+    } finally {
+      setInsightsLoading(false);
+    }
+  };
 
   // Improvement 1: group topics by module for a richer select UX
   const groupedTopics = syllabusTopics.reduce<Record<string, typeof syllabusTopics>>((acc, t) => {
@@ -126,6 +145,31 @@ const SentimentWidget: React.FC = () => {
               {tag.tag} ({tag.count})
             </span>
           ))}
+        </div>
+
+        {/* AI teaching insights */}
+        <div className="border-t border-gray-200/70 pt-3 space-y-2">
+          <button
+            onClick={loadInsights}
+            disabled={insightsLoading || !activeCourseId}
+            className="w-full inline-flex items-center justify-center gap-1.5 rounded-lg bg-purple-600 text-white text-xs font-semibold px-3 py-2 hover:bg-purple-700 disabled:opacity-60"
+          >
+            {insightsLoading ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : <Sparkles className="w-3.5 h-3.5" />}
+            {insightsLoading ? 'Analysing class data…' : insights && insightsFor === activeCourseId ? 'Refresh AI teaching tips' : 'Get AI teaching tips'}
+          </button>
+          {insightsError && <p className="text-xs text-red-600">{insightsError}</p>}
+          {insights && insightsFor === activeCourseId && (
+            <div className="space-y-2">
+              {insights.summary && <p className="text-xs text-gray-600 leading-relaxed">{insights.summary}</p>}
+              {insights.recommendations.map((rec, i) => (
+                <div key={i} className="rounded-lg bg-white/80 border border-purple-100 p-2.5 space-y-1">
+                  <p className="text-xs font-semibold text-purple-700">{rec.topic}</p>
+                  {rec.issue && <p className="text-xs text-gray-600"><span className="font-medium text-gray-700">Why: </span>{rec.issue}</p>}
+                  {rec.action && <p className="text-xs text-gray-600"><span className="font-medium text-gray-700">Try: </span>{rec.action}</p>}
+                </div>
+              ))}
+            </div>
+          )}
         </div>
       </div>
     );

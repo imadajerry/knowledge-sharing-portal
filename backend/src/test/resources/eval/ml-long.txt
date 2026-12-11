@@ -1,0 +1,113 @@
+B.Tech Computer Science and Engineering - Semester VI
+Course Code: CS601   Course Title: Machine Learning
+Credits: 4 (3-0-2)   Total Lecture Hours: 56
+
+Prerequisites: Linear Algebra, Probability and Statistics, Python Programming
+
+Course Objectives:
+1. Understand the core paradigms of machine learning.
+2. Build, evaluate and compare predictive models.
+3. Apply deep learning to vision and sequence problems.
+
+UNIT I: Foundations of Machine Learning  (8 Hours)
+Definition and scope of machine learning; Supervised, unsupervised and reinforcement learning; The machine learning pipeline; Training, validation and test sets; Bias-variance trade-off; Overfitting and underfitting.
+Students will study the theory behind each idea, derive the key equations, and implement the methods
+in Python using NumPy and scikit-learn in the weekly laboratory sessions. Worked examples from
+healthcare, finance and natural language processing illustrate how the techniques behave on real
+data. Students will study the theory behind each idea, derive the key equations, and implement the
+methods in Python using NumPy and scikit-learn in the weekly laboratory sessions. Worked examples
+from healthcare, finance and natural language processing illustrate how the techniques behave on
+real data. Students will study the theory behind each idea, derive the key equations, and implement
+the methods in Python using NumPy and scikit-learn in the weekly laboratory sessions. Worked
+examples from healthcare, finance and natural language processing illustrate how the techniques
+behave on real data. Students will study the theory behind each idea, derive the key equations, and
+implement the methods in Python using NumPy and scikit-learn in the weekly laboratory sessions.
+Worked examples from healthcare, finance and natural language processing illustrate how the
+techniques behave on real data.
+
+UNIT II: Regression Models  (10 Hours)
+Simple linear regression; Multiple linear regression; Gradient descent and its variants; Polynomial regression; Ridge and Lasso regularisation; Evaluation metrics: MSE, MAE, R-squared.
+Students will study the theory behind each idea, derive the key equations, and implement the methods
+in Python using NumPy and scikit-learn in the weekly laboratory sessions. Worked examples from
+healthcare, finance and natural language processing illustrate how the techniques behave on real
+data. Students will study the theory behind each idea, derive the key equations, and implement the
+methods in Python using NumPy and scikit-learn in the weekly laboratory sessions. Worked examples
+from healthcare, finance and natural language processing illustrate how the techniques behave on
+real data. Students will study the theory behind each idea, derive the key equations, and implement
+the methods in Python using NumPy and scikit-learn in the weekly laboratory sessions. Worked
+examples from healthcare, finance and natural language processing illustrate how the techniques
+behave on real data. Students will study the theory behind each idea, derive the key equations, and
+implement the methods in Python using NumPy and scikit-learn in the weekly laboratory sessions.
+Worked examples from healthcare, finance and natural language processing illustrate how the
+techniques behave on real data.
+
+UNIT III: Classification  (10 Hours)
+Logistic regression; k-Nearest Neighbours; Decision trees and entropy; Random forests; Support vector machines and kernels; Naive Bayes classifier.
+Students will study the theory behind each idea, derive the key equations, and implement the methods
+in Python using NumPy and scikit-learn in the weekly laboratory sessions. Worked examples from
+healthcare, finance and natural language processing illustrate how the techniques behave on real
+data. Students will study the theory behind each idea, derive the key equations, and implement the
+methods in Python using NumPy and scikit-learn in the weekly laboratory sessions. Worked examples
+from healthcare, finance and natural language processing illustrate how the techniques behave on
+real data. Students will study the theory behind each idea, derive the key equations, and implement
+the methods in Python using NumPy and scikit-learn in the weekly laboratory sessions. Worked
+examples from healthcare, finance and natural language processing illustrate how the techniques
+behave on real data. Students will study the theory behind each idea, derive the key equations, and
+implement the methods in Python using NumPy and scikit-learn in the weekly laboratory sessions.
+Worked examples from healthcare, finance and natural language processing illustrate how the
+techniques behave on real data.
+
+UNIT IV: Unsupervised Learning  (8 Hours)
+k-means clustering; Hierarchical clustering; DBSCAN; Principal component analysis; t-SNE for visualisation; Anomaly detection.
+Students will study the theory behind each idea, derive the key equations, and implement the methods
+in Python using NumPy and scikit-learn in the weekly laboratory sessions. Worked examples from
+healthcare, finance and natural language processing illustrate how the techniques behave on real
+data. Students will study the theory behind each idea, derive the key equations, and implement the
+methods in Python using NumPy and scikit-learn in the weekly laboratory sessions. Worked examples
+from healthcare, finance and natural language processing illustrate how the techniques behave on
+real data. Students will study the theory behind each idea, derive the key equations, and implement
+the methods in Python using NumPy and scikit-learn in the weekly laboratory sessions. Worked
+examples from healthcare, finance and natural language processing illustrate how the techniques
+behave on real data. Students will study the theory behind each idea, derive the key equations, and
+implement the methods in Python using NumPy and scikit-learn in the weekly laboratory sessions.
+Worked examples from healthcare, finance and natural language processing illustrate how the
+techniques behave on real data.
+
+UNIT V: Neural Networks and Deep Learning  (12 Hours)
+Perceptron and multilayer perceptron; Activation functions; Backpropagation; Convolutional neural networks; Recurrent neural networks and LSTMs; Transfer learning.
+Students will study the theory behind each idea, derive the key equations, and implement the methods
+in Python using NumPy and scikit-learn in the weekly laboratory sessions. Worked examples from
+healthcare, finance and natural language processing illustrate how the techniques behave on real
+data. Students will study the theory behind each idea, derive the key equations, and implement the
+methods in Python using NumPy and scikit-learn in the weekly laboratory sessions. Worked examples
+from healthcare, finance and natural language processing illustrate how the techniques behave on
+real data. Students will study the theory behind each idea, derive the key equations, and implement
+the methods in Python using NumPy and scikit-learn in the weekly laboratory sessions. Worked
+examples from healthcare, finance and natural language processing illustrate how the techniques
+behave on real data. Students will study the theory behind each idea, derive the key equations, and
+implement the methods in Python using NumPy and scikit-learn in the weekly laboratory sessions.
+Worked examples from healthcare, finance and natural language processing illustrate how the
+techniques behave on real data.
+
+UNIT VI: Model Evaluation, Deployment and Ethics  (8 Hours)
+Cross-validation; Precision, recall and F1-score; ROC curves and AUC; Hyperparameter tuning; Model deployment basics; Fairness, accountability and transparency.
+Students will study the theory behind each idea, derive the key equations, and implement the methods
+in Python using NumPy and scikit-learn in the weekly laboratory sessions. Worked examples from
+healthcare, finance and natural language processing illustrate how the techniques behave on real
+data. Students will study the theory behind each idea, derive the key equations, and implement the
+methods in Python using NumPy and scikit-learn in the weekly laboratory sessions. Worked examples
+from healthcare, finance and natural language processing illustrate how the techniques behave on
+real data. Students will study the theory behind each idea, derive the key equations, and implement
+the methods in Python using NumPy and scikit-learn in the weekly laboratory sessions. Worked
+examples from healthcare, finance and natural language processing illustrate how the techniques
+behave on real data. Students will study the theory behind each idea, derive the key equations, and
+implement the methods in Python using NumPy and scikit-learn in the weekly laboratory sessions.
+Worked examples from healthcare, finance and natural language processing illustrate how the
+techniques behave on real data.
+
+Text Books:
+1. Tom M. Mitchell, Machine Learning, McGraw Hill Education.
+2. Aurelien Geron, Hands-On Machine Learning with Scikit-Learn, Keras and TensorFlow, O'Reilly.
+Reference Books:
+1. Christopher Bishop, Pattern Recognition and Machine Learning, Springer.
+2. Ian Goodfellow, Yoshua Bengio and Aaron Courville, Deep Learning, MIT Press.

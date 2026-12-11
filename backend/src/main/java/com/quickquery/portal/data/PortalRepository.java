@@ -648,7 +648,7 @@ public class PortalRepository {
 
   private Syllabus mapSyllabus(ResultSet rs, int rowNum) throws SQLException {
     int charCount = rs.getInt("char_count");
-    boolean isTruncated = charCount > 12000;
+    boolean isTruncated = false; // long syllabi are now processed in parts, never truncated
     return new Syllabus(
         rs.getObject("id", UUID.class),
         rs.getObject("subject_id", UUID.class),

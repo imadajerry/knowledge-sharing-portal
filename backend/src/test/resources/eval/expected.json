@@ -1,0 +1,62 @@
+{
+  "ml-long.txt": {
+    "modules": 6,
+    "topics": [
+      "Definition and scope of machine learning",
+      "Supervised, unsupervised and reinforcement learning",
+      "The machine learning pipeline",
+      "Training, validation and test sets",
+      "Bias-variance trade-off",
+      "Overfitting and underfitting",
+      "Simple linear regression",
+      "Multiple linear regression",
+      "Gradient descent and its variants",
+      "Polynomial regression",
+      "Ridge and Lasso regularisation",
+      "Evaluation metrics: MSE, MAE, R-squared",
+      "Logistic regression",
+      "k-Nearest Neighbours",
+      "Decision trees and entropy",
+      "Random forests",
+      "Support vector machines and kernels",
+      "Naive Bayes classifier",
+      "k-means clustering",
+      "Hierarchical clustering",
+      "DBSCAN",
+      "Principal component analysis",
+      "t-SNE for visualisation",
+      "Anomaly detection",
+      "Perceptron and multilayer perceptron",
+      "Activation functions",
+      "Backpropagation",
+      "Convolutional neural networks",
+      "Recurrent neural networks and LSTMs",
+      "Transfer learning",
+      "Cross-validation",
+      "Precision, recall and F1-score",
+      "ROC curves and AUC",
+      "Hyperparameter tuning",
+      "Model deployment basics",
+      "Fairness, accountability and transparency"
+    ],
+    "resources": [
+      "Mitchell",
+      "Geron",
+      "Bishop",
+      "Goodfellow"
+    ]
+  },
+  "ai-short.txt": {
+    "modules": 4,
+    "topics": [
+      "Agents and environments",
+      "PEAS description",
+      "A*",
+      "First-order logic",
+      "Bayesian networks"
+    ],
+    "resources": [
+      "Russell"
+    ]
+  }
+}

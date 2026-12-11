@@ -15,9 +15,9 @@ The backend natively supports **Google Gemini Flash / Flash-Lite** with automati
 3. In your environment variables or `.env`, set:
    ```env
    GEMINI_API_KEY=your_actual_gemini_api_key
-   GEMINI_MODEL=gemini-1.5-flash
+   GEMINI_MODEL=gemini-flash-latest
    ```
-*(You can also use `gemini-2.0-flash` or `gemini-1.5-flash-8b`).*
+*(`gemini-flash-latest` always points at Google's current Flash model. You can pin a specific version such as `gemini-2.5-flash` or use `gemini-flash-lite-latest` for a cheaper option.)*
 
 ---
 
@@ -53,7 +53,7 @@ The backend natively supports **Google Gemini Flash / Flash-Lite** with automati
    - `DB_PASSWORD`: `<your-neon-password>`
    - `JWT_SECRET`: `<generate-a-random-32+-character-string>`
    - `GEMINI_API_KEY`: `<your-gemini-api-key>`
-   - `GEMINI_MODEL`: `gemini-1.5-flash`
+   - `GEMINI_MODEL`: `gemini-flash-latest`
    - `CORS_ORIGINS`: `https://<your-vercel-app>.vercel.app,http://localhost:5173`
 7. Click **Create Web Service**.
 8. Once deployed, Render will provide your public backend URL: `https://symposium-backend.onrender.com`.

@@ -11,5 +11,7 @@ public record QuickQueryProperties(
     String geminiModel,
     String ollamaUrl,
     String ollamaModel,
+    String geminiEmbeddingModel,
+    String ollamaEmbeddingModel,
     String corsOrigins
 ) {}

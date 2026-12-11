@@ -136,20 +136,14 @@ const CourseViewer: React.FC = () => {
                           <span className="text-green-600 font-medium">✓ Processed</span>
                         )}
                       </div>
-                      
+                      {syllabus.status === 'failed' && syllabus.errorMessage && (
+                        <p className="text-xs text-red-600 bg-red-50 border border-red-100 rounded px-2 py-1">
+                          {syllabus.errorMessage}
+                        </p>
+                      )}
                       {syllabus.charCount !== undefined && syllabus.charCount > 0 && (
                         <div className="flex flex-wrap items-center gap-2 text-xs text-gray-500 mt-0.5">
                           <span>Length: <strong className="text-gray-700">{syllabus.charCount.toLocaleString()}</strong> characters</span>
-                          <span>•</span>
-                          {syllabus.isTruncated ? (
-                            <span className="text-amber-600 font-semibold bg-amber-50 px-2 py-0.5 rounded border border-amber-200">
-                              ⚠️ Truncated to 12,000 characters for AI processing
-                            </span>
-                          ) : (
-                            <span className="text-emerald-600 font-medium bg-emerald-50 px-2 py-0.5 rounded border border-emerald-100">
-                              Under 12,000 character limit (Full content processed)
-                            </span>
-                          )}
                         </div>
                       )}
                     </div>

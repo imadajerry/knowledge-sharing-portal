@@ -43,10 +43,15 @@ public class ContentGenerationService {
           "ready_for_review",
           result.contentJson(),
           result.rawLlmResponse(),  // improvement 6: store raw output
-          null
+          result.errorMessage()
       );
-      repository.updateSyllabusStatus(syllabusId, "processed", null);
-      log.info("Content generation completed for syllabus={}", syllabusId);
+      if (result.isFailed()) {
+        log.warn("Content generation failed for syllabus={}: {}", syllabusId, result.errorMessage());
+        repository.updateSyllabusStatus(syllabusId, "failed", result.errorMessage());
+      } else {
+        repository.updateSyllabusStatus(syllabusId, "processed", null);
+        log.info("Content generation completed for syllabus={}", syllabusId);
+      }
     } catch (Exception e) {
       log.error("Content generation failed for syllabus={}", syllabusId, e);
       repository.updateSyllabusStatus(syllabusId, "failed", e.getMessage());

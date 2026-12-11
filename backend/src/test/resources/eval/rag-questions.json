@@ -1,0 +1,26 @@
+[
+  {
+    "question": "How does backpropagation update the weights?",
+    "expectedTitle": "UNIT V"
+  },
+  {
+    "question": "What is the difference between ridge and lasso?",
+    "expectedTitle": "UNIT II"
+  },
+  {
+    "question": "Explain how k-means groups data points",
+    "expectedTitle": "UNIT IV"
+  },
+  {
+    "question": "When should I use an ROC curve?",
+    "expectedTitle": "UNIT VI"
+  },
+  {
+    "question": "What is entropy in a decision tree?",
+    "expectedTitle": "UNIT III"
+  },
+  {
+    "question": "Why do models overfit?",
+    "expectedTitle": "UNIT I"
+  }
+]

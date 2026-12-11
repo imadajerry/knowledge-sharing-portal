@@ -24,7 +24,7 @@ services:
       - key: GEMINI_API_KEY
         sync: false
       - key: GEMINI_MODEL
-        value: gemini-1.5-flash
+        value: gemini-flash-latest
       - key: CORS_ORIGINS
         value: https://your-frontend.vercel.app,http://localhost:5173
 

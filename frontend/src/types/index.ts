@@ -193,6 +193,12 @@ export interface UnderstandingAnalytics {
   weeklyTrend: WeeklyTrend[];                                   // improvement 3
 }
 
+/** AI-generated teaching recommendations from understanding analytics. */
+export interface TeachingInsights {
+  summary: string;
+  recommendations: Array<{ topic: string; issue: string; action: string }>;
+}
+
 // Context Types
 export interface DataContextType {
   currentUser: User;

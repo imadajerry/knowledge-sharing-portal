@@ -1,0 +1,15 @@
+Course: Introduction to Artificial Intelligence (CS305)
+
+Module 1: Intelligent Agents
+Agents and environments; Rationality; PEAS description; Types of agents
+
+Module 2: Search
+Uninformed search: BFS, DFS, uniform cost; Informed search: greedy, A*; Heuristic design
+
+Module 3: Knowledge Representation
+Propositional logic; First-order logic; Inference and resolution
+
+Module 4: Uncertainty
+Probability basics; Bayes' rule; Bayesian networks
+
+Textbook: Stuart Russell and Peter Norvig, Artificial Intelligence: A Modern Approach.

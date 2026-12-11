@@ -1,0 +1,77 @@
+{
+  "courseTitle": "Machine Learning",
+  "modules": [
+    {
+      "title": "UNIT I: Foundations of Machine Learning",
+      "estimatedHours": 8,
+      "topics": [
+        "Definition and scope of machine learning",
+        "Supervised, unsupervised and reinforcement learning",
+        "The machine learning pipeline",
+        "Training, validation and test sets",
+        "Bias-variance trade-off",
+        "Overfitting and underfitting"
+      ]
+    },
+    {
+      "title": "UNIT II: Regression Models",
+      "estimatedHours": 10,
+      "topics": [
+        "Simple linear regression",
+        "Multiple linear regression",
+        "Gradient descent and its variants",
+        "Polynomial regression",
+        "Ridge and Lasso regularisation",
+        "Evaluation metrics: MSE, MAE, R-squared"
+      ]
+    },
+    {
+      "title": "UNIT III: Classification",
+      "estimatedHours": 10,
+      "topics": [
+        "Logistic regression",
+        "k-Nearest Neighbours",
+        "Decision trees and entropy",
+        "Random forests",
+        "Support vector machines and kernels",
+        "Naive Bayes classifier"
+      ]
+    },
+    {
+      "title": "UNIT IV: Unsupervised Learning",
+      "estimatedHours": 8,
+      "topics": [
+        "k-means clustering",
+        "Hierarchical clustering",
+        "DBSCAN",
+        "Principal component analysis",
+        "t-SNE for visualisation",
+        "Anomaly detection"
+      ]
+    },
+    {
+      "title": "UNIT V: Neural Networks and Deep Learning",
+      "estimatedHours": 12,
+      "topics": [
+        "Perceptron and multilayer perceptron",
+        "Activation functions",
+        "Backpropagation",
+        "Convolutional neural networks",
+        "Recurrent neural networks and LSTMs",
+        "Transfer learning"
+      ]
+    },
+    {
+      "title": "UNIT VI: Model Evaluation, Deployment and Ethics",
+      "estimatedHours": 8,
+      "topics": [
+        "Cross-validation",
+        "Precision, recall and F1-score",
+        "ROC curves and AUC",
+        "Hyperparameter tuning",
+        "Model deployment basics",
+        "Fairness, accountability and transparency"
+      ]
+    }
+  ]
+}
