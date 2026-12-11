@@ -284,6 +284,52 @@ public class OllamaService {
     return result.json();
   }
 
+  /**
+   * Writes a multiple-choice practice quiz on {@code topic}, grounded in the subject's course
+   * sources. Returns {@code {"questions":[{"question","options":[4],"answerIndex","explanation"}]}}
+   * or null when the model is unavailable or its output is unusable.
+   */
+  public JsonNode generateQuiz(String subjectTitle, String topic, List<RetrievalService.Retrieved> sources, int count) {
+    StringBuilder context = new StringBuilder();
+    for (int i = 0; i < sources.size(); i++) {
+      RetrievalService.Retrieved r = sources.get(i);
+      context.append("[").append(i + 1).append("] ").append(r.sourceTitle()).append('\n')
+          .append(abbreviate(r.content().strip(), 1_500)).append("\n\n");
+    }
+    String prompt = """
+        You are writing a short practice quiz for a student in the course "%s".
+        Topic: %s
+
+        Write exactly %d multiple-choice questions that check real understanding of this topic
+        (concepts, reasoning, applying a formula or definition), not trivia about the syllabus itself.
+        Base every question on the course sources below. Mix easy and harder questions.
+        Each question has exactly 4 options, one of them correct. Make the wrong options plausible
+        (common misconceptions). Vary the position of the correct option.
+
+        Output ONLY valid JSON with this schema:
+        {
+          "questions": [
+            {
+              "question": "<question text>",
+              "options": ["<A>", "<B>", "<C>", "<D>"],
+              "answerIndex": <0-3, index of the correct option>,
+              "explanation": "<one or two sentences on why it is correct>"
+            }
+          ]
+        }
+
+        Course sources:
+        %s
+        """.formatted(subjectTitle == null ? "this course" : subjectTitle, topic, count,
+        context.isEmpty() ? "(no course sources available)" : context.toString().strip());
+    LlmJson result = generateJson(prompt);
+    if (result.json() == null) {
+      log.warn("Quiz generation failed: {}", result.error());
+      return null;
+    }
+    return result.json();
+  }
+
   public boolean hasGemini() {
     return properties.geminiApiKey() != null && !properties.geminiApiKey().isBlank();
   }

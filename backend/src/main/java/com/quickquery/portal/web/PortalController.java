@@ -1,6 +1,8 @@
 package com.quickquery.portal.web;
 
 import com.quickquery.portal.data.PortalRepository;
+import com.quickquery.portal.data.QuizRepository;
+import com.quickquery.portal.service.QuizService;
 import com.quickquery.portal.model.ApiDtos.*;
 import com.quickquery.portal.model.ApiUser;
 import com.quickquery.portal.service.ContentGenerationService;
@@ -38,8 +40,13 @@ public class PortalController {
   private final OllamaService ollama;
   private final ContentGenerationService contentGeneration;
   private final RetrievalService retrieval;
+  private final QuizService quizService;
+  private final QuizRepository quizRepository;
 
-  public PortalController(PortalRepository repository, FileStorageService fileStorage, OllamaService ollama, ContentGenerationService contentGeneration, RetrievalService retrieval) {
+  public PortalController(PortalRepository repository, FileStorageService fileStorage, OllamaService ollama, ContentGenerationService contentGeneration, RetrievalService retrieval,
+      QuizService quizService, QuizRepository quizRepository) {
+    this.quizService = quizService;
+    this.quizRepository = quizRepository;
     this.repository = repository;
     this.fileStorage = fileStorage;
     this.ollama = ollama;
@@ -364,6 +371,26 @@ public class PortalController {
         "summary", insights.path("summary").asText(""),
         "recommendations", new tools.jackson.databind.ObjectMapper().convertValue(insights.path("recommendations"), List.class));
   }
+
+  /** AI practice quiz on a topic, grounded in the subject's approved content. Answers stay on the server. */
+  @PostMapping("/subjects/{subjectId}/quizzes")
+  public QuizService.QuizView createQuiz(@AuthenticationPrincipal ApiUser user, @PathVariable UUID subjectId,
+      @RequestBody CreateQuizRequest request) {
+    requireSubjectAccess(user, subjectId);
+    return quizService.create(subjectId, user.id(), request.topic(), request.topicId(), request.count());
+  }
+
+  @PostMapping("/quizzes/{quizId}/attempts")
+  public QuizService.QuizResult submitQuiz(@AuthenticationPrincipal ApiUser user, @PathVariable UUID quizId,
+      @RequestBody SubmitQuizRequest request) {
+    QuizRepository.StoredQuiz quiz = quizRepository.find(quizId)
+        .orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND, "Quiz not found"));
+    requireSubjectAccess(user, quiz.subjectId());
+    return quizService.grade(quiz, user.id(), request.answers());
+  }
+
+  public record CreateQuizRequest(String topic, UUID topicId, Integer count) {}
+  public record SubmitQuizRequest(List<Integer> answers) {}
 
   @GetMapping("/subjects/{subjectId}/understanding/me")
   public List<UnderstandingEntry> myUnderstanding(@AuthenticationPrincipal ApiUser user, @PathVariable UUID subjectId) {

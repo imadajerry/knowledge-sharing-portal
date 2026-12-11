@@ -23,6 +23,7 @@ public class RateLimitFilter extends OncePerRequestFilter {
   private static final Pattern AI_PATHS = Pattern.compile(
       "^/api/(conversations/[^/]+/messages"
           + "|subjects/[^/]+/analytics/insights"
+          + "|subjects/[^/]+/quizzes"
           + "|subjects/[^/]+/syllabi"
           + "|(subjects/[^/]+/)?syllabi/[^/]+/regenerate)$");
 

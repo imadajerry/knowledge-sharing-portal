@@ -12,6 +12,8 @@ import type {
   Syllabus,
   SyllabusTopic,
   UnderstandingAnalytics,
+  Quiz,
+  QuizResult,
   TeachingInsights,
   UnderstandingEntry,
   User,
@@ -226,6 +228,10 @@ export const api = {
     request<UnderstandingAnalytics>(`/subjects/${subjectId}/analytics/understanding`),
   teachingInsights: (subjectId: string) =>
     request<TeachingInsights>(`/subjects/${subjectId}/analytics/insights`, { method: 'POST' }),
+  createQuiz: (subjectId: string, payload: { topic: string; topicId?: string | null; count?: number }) =>
+    request<Quiz>(`/subjects/${subjectId}/quizzes`, { method: 'POST', body: JSON.stringify(payload) }),
+  submitQuiz: (quizId: string, answers: Array<number | null>) =>
+    request<QuizResult>(`/quizzes/${quizId}/attempts`, { method: 'POST', body: JSON.stringify({ answers }) }),
 
   users: (search?: string) =>
     request<UserSummary[]>(`/users${search ? `?search=${encodeURIComponent(search)}` : ''}`),
