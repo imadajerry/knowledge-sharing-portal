@@ -362,7 +362,7 @@ public class PortalController {
     }
     return Map.of(
         "summary", insights.path("summary").asText(""),
-        "recommendations", new com.fasterxml.jackson.databind.ObjectMapper().convertValue(insights.path("recommendations"), List.class));
+        "recommendations", new tools.jackson.databind.ObjectMapper().convertValue(insights.path("recommendations"), List.class));
   }
 
   @GetMapping("/subjects/{subjectId}/understanding/me")
