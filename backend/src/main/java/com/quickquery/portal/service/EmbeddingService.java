@@ -1,6 +1,6 @@
 package com.quickquery.portal.service;
 
-import com.fasterxml.jackson.databind.JsonNode;
+import tools.jackson.databind.JsonNode;
 import com.quickquery.portal.config.QuickQueryProperties;
 import java.util.ArrayList;
 import java.util.LinkedHashMap;
@@ -33,7 +33,7 @@ public class EmbeddingService {
     var factory = new SimpleClientHttpRequestFactory();
     factory.setConnectTimeout(10_000);
     factory.setReadTimeout(120_000);
-    this.gemini = RestClient.builder().baseUrl("https://generativelanguage.googleapis.com").requestFactory(factory).build();
+    this.gemini = RestClient.builder().baseUrl(properties.geminiBaseUrlOrDefault()).requestFactory(factory).build();
     this.ollama = RestClient.builder().baseUrl(properties.ollamaUrl()).requestFactory(factory).build();
   }
 

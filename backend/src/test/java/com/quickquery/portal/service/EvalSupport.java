@@ -1,7 +1,7 @@
 package com.quickquery.portal.service;
 
-import com.fasterxml.jackson.databind.JsonNode;
-import com.fasterxml.jackson.databind.ObjectMapper;
+import tools.jackson.databind.JsonNode;
+import tools.jackson.databind.ObjectMapper;
 import com.quickquery.portal.data.ChunkRepository.Chunk;
 import com.quickquery.portal.data.ChunkRepository.Source;
 import java.io.IOException;
@@ -28,11 +28,7 @@ final class EvalSupport {
   }
 
   static JsonNode json(String name) {
-    try {
-      return MAPPER.readTree(resource(name));
-    } catch (IOException e) {
-      throw new IllegalStateException(e);
-    }
+    return MAPPER.readTree(resource(name));
   }
 
   /** Fraction of expected strings found (case-insensitive substring) anywhere in the generated JSON. */

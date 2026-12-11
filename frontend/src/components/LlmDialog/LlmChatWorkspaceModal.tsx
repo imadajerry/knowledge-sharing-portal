@@ -19,6 +19,8 @@ import {
 } from 'lucide-react';
 import type { Message, Conversation } from '../../types';
 import { InteractiveContentRenderer } from './InteractiveContentRenderer';
+import { withoutPageContext } from './pageContext';
+import { useData } from '../../context';
 
 interface LlmChatWorkspaceModalProps {
   isOpen: boolean;
@@ -52,6 +54,7 @@ export const LlmChatWorkspaceModal: React.FC<LlmChatWorkspaceModalProps> = ({
   setError
 }) => {
   const [draft, setDraft] = useState('');
+  const { streamingReply } = useData();
   const messagesEndRef = useRef<HTMLDivElement>(null);
   const textareaRef = useRef<HTMLTextAreaElement>(null);
 
@@ -78,24 +81,36 @@ export const LlmChatWorkspaceModal: React.FC<LlmChatWorkspaceModalProps> = ({
   // Combine real messages and optimistic user messages
   const displayMessages = useMemo(() => {
     const realMessages = activeConversation?.messages ?? [];
+    let list: Message[] = realMessages;
     if (
       optimisticMessage &&
-      !realMessages.some((m) => m.content === optimisticMessage.content && m.senderType === 'user')
+      !realMessages.some((m) => withoutPageContext(m.content) === optimisticMessage.content && m.senderType === 'user')
     ) {
-      return [...realMessages, optimisticMessage];
+      list = [...realMessages, optimisticMessage];
     }
-    return realMessages;
-  }, [activeConversation, optimisticMessage]);
+    if (streamingReply?.text && streamingReply.conversationId === activeConversation?.id) {
+      list = [...list, {
+        id: 'streaming',
+        conversationId: streamingReply.conversationId,
+        senderId: undefined,
+        senderName: 'AI',
+        senderType: 'llm',
+        content: streamingReply.text,
+        createdAt: new Date(),
+      }];
+    }
+    return list;
+  }, [activeConversation, optimisticMessage, streamingReply]);
 
   // Clear optimistic message once it saves in context
   useEffect(() => {
     if (
       optimisticMessage &&
-      activeConversation?.messages.some((m) => m.content === optimisticMessage.content && m.senderType === 'user')
+      activeConversation?.messages.some((m) => withoutPageContext(m.content) === optimisticMessage.content && m.senderType === 'user')
     ) {
       setOptimisticMessage(null);
     }
-  }, [activeConversation, optimisticMessage]);
+  }, [activeConversation, optimisticMessage, setOptimisticMessage]);
 
   // Auto-scroll when messages update
   useEffect(() => {
@@ -329,7 +344,7 @@ export const LlmChatWorkspaceModal: React.FC<LlmChatWorkspaceModalProps> = ({
                           {isLlm ? (
                             <InteractiveContentRenderer content={message.content} />
                           ) : (
-                            <p className="text-sm whitespace-pre-wrap leading-relaxed">{message.content}</p>
+                            <p className="text-sm whitespace-pre-wrap leading-relaxed">{withoutPageContext(message.content)}</p>
                           )}
                         </div>
                       </div>
@@ -345,7 +360,7 @@ export const LlmChatWorkspaceModal: React.FC<LlmChatWorkspaceModalProps> = ({
                 })}
 
                 {/* AI Thinking Animation */}
-                {isWaiting && (
+                {isWaiting && !(streamingReply?.text) && (
                   <div className="flex gap-3 justify-start">
                     <div className="w-8 h-8 rounded-lg bg-gradient-to-br from-blue-500 to-indigo-600 flex items-center justify-center shrink-0 shadow-md animate-pulse">
                       <Bot className="w-4.5 h-4.5 text-white" />

@@ -194,6 +194,33 @@ export interface UnderstandingAnalytics {
 }
 
 /** AI-generated teaching recommendations from understanding analytics. */
+export interface QuizQuestion {
+  question: string;
+  options: string[];
+}
+
+export interface Quiz {
+  id: string;
+  topic: string;
+  questions: QuizQuestion[];
+}
+
+export interface QuizQuestionResult extends QuizQuestion {
+  chosenIndex: number | null;
+  answerIndex: number;
+  correct: boolean;
+  explanation: string;
+}
+
+export interface QuizResult {
+  quizId: string;
+  topic: string;
+  score: number;
+  total: number;
+  level: UnderstandingLevel;
+  results: QuizQuestionResult[];
+}
+
 export interface TeachingInsights {
   summary: string;
   recommendations: Array<{ topic: string; issue: string; action: string }>;
@@ -218,6 +245,8 @@ export interface DataContextType {
   conversations: Conversation[];
   startLlmConversation: (title: string) => Promise<Conversation>;
   sendConversationMessage: (conversationId: string, content: string) => Promise<void>;
+  /** The AI answer currently being streamed in, if any. */
+  streamingReply: { conversationId: string; text: string } | null;
   peerThreads: Conversation[];
   addPeerThread: (title: string) => Promise<void>;
   addPeerReply: (threadId: string, content: string) => Promise<void>;

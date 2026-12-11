@@ -45,7 +45,7 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({ onBack }) => {
     try {
       await api.deleteUser(userId);
       await loadData();
-    } catch (e) {
+    } catch {
       alert('Failed to delete user. They might be tied to existing subjects.');
     }
   };

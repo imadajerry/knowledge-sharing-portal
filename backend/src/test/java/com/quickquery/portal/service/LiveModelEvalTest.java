@@ -5,7 +5,7 @@ import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
-import com.fasterxml.jackson.databind.JsonNode;
+import tools.jackson.databind.JsonNode;
 import com.quickquery.portal.config.QuickQueryProperties;
 import com.quickquery.portal.data.ChunkRepository.Chunk;
 import java.util.List;
@@ -32,7 +32,8 @@ class LiveModelEvalTest {
         env.getOrDefault("OLLAMA_MODEL", "llama3.1"),
         env.getOrDefault("GEMINI_EMBEDDING_MODEL", "gemini-embedding-001"),
         env.getOrDefault("OLLAMA_EMBEDDING_MODEL", "nomic-embed-text"),
-        "");
+        "",
+        "development", "", false, 0, 0, null, null);
   }
 
   @Test
@@ -42,7 +43,7 @@ class LiveModelEvalTest {
     StringBuilder report = new StringBuilder("\nSyllabus extraction eval\n");
     boolean ok = true;
 
-    for (var entry : (Iterable<Map.Entry<String, JsonNode>>) expected::fields) {
+    for (var entry : expected.properties()) {
       String file = entry.getKey();
       JsonNode exp = entry.getValue();
       OllamaService.GeneratedJson result = llm.generateSyllabusContent(EvalSupport.resource(file));

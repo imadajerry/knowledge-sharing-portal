@@ -24,10 +24,18 @@ public class FileStorageService {
       "application/vnd.openxmlformats-officedocument.wordprocessingml.document"
   );
 
-  private final Path uploadRoot;
+  private static final String DOCX = "application/vnd.openxmlformats-officedocument.wordprocessingml.document";
+  /** A text layer shorter than this per page means the PDF is (mostly) scanned images. */
+  private static final int MIN_CHARS_PER_PAGE = 40;
+  /** Largest word/document.xml we will unpack (guards against zip bombs). */
+  private static final int MAX_DOCX_XML_BYTES = 30 * 1024 * 1024;
 
-  public FileStorageService(QuickQueryProperties properties) {
+  private final Path uploadRoot;
+  private final OllamaService llm;
+
+  public FileStorageService(QuickQueryProperties properties, OllamaService llm) {
     this.uploadRoot = Path.of(properties.uploadDir()).toAbsolutePath().normalize();
+    this.llm = llm;
   }
 
   public StoredFile store(UUID subjectId, MultipartFile file) {
@@ -54,25 +62,66 @@ public class FileStorageService {
   }
 
   private String extractText(MultipartFile file, String contentType) throws IOException {
+    String name = file.getOriginalFilename();
     if ("text/plain".equals(contentType)) {
       return new String(file.getBytes(), StandardCharsets.UTF_8);
     }
     if ("application/pdf".equals(contentType)) {
-      try (InputStream is = file.getInputStream();
-           var document = Loader.loadPDF(is.readAllBytes())) {
-        PDFTextStripper stripper = new PDFTextStripper();
-        String text = stripper.getText(document);
-        return text == null || text.isBlank()
-            ? "PDF uploaded: " + file.getOriginalFilename() + " (no extractable text found — may be scanned/image-based)"
-            : text;
+      byte[] bytes = file.getBytes();
+      String text = "";
+      int pages = 1;
+      try (var document = Loader.loadPDF(bytes)) {
+        pages = Math.max(1, document.getNumberOfPages());
+        String extracted = new PDFTextStripper().getText(document);
+        text = extracted == null ? "" : extracted;
       } catch (Exception e) {
-        return "PDF uploaded: " + file.getOriginalFilename() + " (text extraction failed: " + e.getMessage() + ")";
+        return "PDF uploaded: " + name + " (text extraction failed: " + e.getMessage() + ")";
       }
+      if (text.strip().length() >= pages * MIN_CHARS_PER_PAGE) {
+        return text;
+      }
+      // Scanned or image-only PDF: read it with the vision model instead.
+      String transcribed = llm.transcribeDocument(bytes, contentType);
+      if (transcribed != null) return transcribed;
+      return text.isBlank()
+          ? "PDF uploaded: " + name + " (no extractable text found — it looks scanned. Configure GEMINI_API_KEY to read scanned PDFs.)"
+          : text;
     }
     if (contentType.startsWith("image/")) {
-      return "Image uploaded: " + file.getOriginalFilename() + ". Add OCR for richer LLM context.";
+      String transcribed = llm.transcribeDocument(file.getBytes(), contentType);
+      if (transcribed != null) return transcribed;
+      return "Image uploaded: " + name + ". Configure GEMINI_API_KEY (or OLLAMA_VISION_MODEL) to read text from images.";
     }
-    return "File uploaded: " + file.getOriginalFilename();
+    if (DOCX.equals(contentType)) {
+      try (InputStream is = file.getInputStream()) {
+        String text = docxText(is);
+        if (!text.isBlank()) return text;
+      } catch (Exception e) {
+        return "Word document uploaded: " + name + " (text extraction failed: " + e.getMessage() + ")";
+      }
+    }
+    return "File uploaded: " + name;
+  }
+
+  /** Plain text of a .docx: paragraphs become lines, tabs and line breaks are kept. */
+  static String docxText(InputStream docx) throws IOException {
+    try (java.util.zip.ZipInputStream zip = new java.util.zip.ZipInputStream(docx)) {
+      java.util.zip.ZipEntry entry;
+      while ((entry = zip.getNextEntry()) != null) {
+        if (!"word/document.xml".equals(entry.getName())) continue;
+        byte[] xmlBytes = zip.readNBytes(MAX_DOCX_XML_BYTES + 1);
+        if (xmlBytes.length > MAX_DOCX_XML_BYTES) throw new IOException("document is too large");
+        String xml = new String(xmlBytes, StandardCharsets.UTF_8)
+            .replaceAll("</w:p>", "\n")
+            .replaceAll("<w:tab/>", "\t")
+            .replaceAll("<w:br/>", "\n")
+            .replaceAll("<[^>]+>", "");
+        return xml.replace("&lt;", "<").replace("&gt;", ">").replace("&quot;", "\"")
+            .replace("&apos;", "'").replace("&amp;", "&")
+            .replaceAll("[ \t]+\n", "\n").replaceAll("\n{3,}", "\n\n").strip();
+      }
+    }
+    return "";
   }
 
   public record StoredFile(String fileName, String contentType, String storagePath, String extractedText) {}

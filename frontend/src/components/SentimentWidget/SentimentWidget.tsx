@@ -1,6 +1,7 @@
 import React, { useState } from 'react';
 import classNames from 'classnames';
-import { TrendingUp, AlertCircle, CheckCircle2, BarChart2, Sparkles, Loader2 } from 'lucide-react';
+import { TrendingUp, AlertCircle, CheckCircle2, BarChart2, Sparkles, Loader2, ListChecks } from 'lucide-react';
+import PracticeQuizModal from '../PracticeQuiz';
 import { useData } from '../../context';
 import type { TeachingInsights, UnderstandingLevel } from '../../types';
 import { api } from '../../utils/api';
@@ -24,13 +25,16 @@ const SentimentWidget: React.FC = () => {
 
   const [selectedTopicId, setSelectedTopicId] = useState('');
   const [customTopic, setCustomTopic] = useState('');
-  const [isCustom, setIsCustom] = useState(false);
+  const [isCustomChoice, setIsCustom] = useState(false);
+  // With no syllabus topics yet, the free-text topic box is the only option.
+  const isCustom = isCustomChoice || syllabusTopics.length === 0;
   const [tags, setTags] = useState('');
   const [lastSubmission, setLastSubmission] = useState<UnderstandingLevel | null>(null);
   const [insights, setInsights] = useState<TeachingInsights | null>(null);
   const [insightsFor, setInsightsFor] = useState<string | null>(null);
   const [insightsLoading, setInsightsLoading] = useState(false);
   const [insightsError, setInsightsError] = useState<string | null>(null);
+  const [quizFor, setQuizFor] = useState<{ topic: string; topicId: string | null } | null>(null);
 
   const loadInsights = async () => {
     if (!activeCourseId) return;
@@ -271,6 +275,32 @@ const SentimentWidget: React.FC = () => {
           <p className="text-xs text-green-600 mt-2 flex items-center gap-1">
             <CheckCircle2 className="w-3 h-3" /> Feedback recorded.
           </p>
+        )}
+
+        <button
+          type="button"
+          disabled={!canSubmit || !activeCourseId}
+          onClick={() => setQuizFor({
+            topic: currentTopicName.trim(),
+            topicId: isCustom ? null : (selectedTopicId || null),
+          })}
+          className={classNames(
+            'mt-3 w-full text-xs font-semibold rounded-lg border border-purple-200 bg-purple-50 text-purple-700 px-3 py-2 flex items-center justify-center gap-1.5 transition-colors',
+            canSubmit ? 'hover:bg-purple-100' : 'opacity-50 cursor-not-allowed'
+          )}
+          title={canSubmit ? 'Test yourself with an AI-generated quiz' : 'Choose a topic first'}
+        >
+          <ListChecks className="w-3.5 h-3.5" />
+          Not sure? Take a practice quiz
+        </button>
+
+        {quizFor && activeCourseId && (
+          <PracticeQuizModal
+            subjectId={activeCourseId}
+            topic={quizFor.topic}
+            topicId={quizFor.topicId}
+            onClose={() => setQuizFor(null)}
+          />
         )}
       </div>
     );
