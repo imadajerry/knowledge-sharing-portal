@@ -61,16 +61,40 @@ Teacher: sarah@symposium.edu / teacher123
 Admin: admin@symposium.edu / admin123
 ```
 
-## Ollama Setup
+## AI Setup
 
-Install/pull a model:
+The backend uses Google Gemini when `GEMINI_API_KEY` is set, and a local Ollama server otherwise.
+
+| Variable | Default | Purpose |
+| --- | --- | --- |
+| `GEMINI_API_KEY` | (empty) | Enables Gemini for generation and embeddings |
+| `GEMINI_MODEL` | `gemini-flash-latest` | Syllabus extraction, Q&A and teaching tips |
+| `GEMINI_EMBEDDING_MODEL` | `gemini-embedding-001` | Embeddings for the AI assistant's search |
+| `OLLAMA_URL` | `http://localhost:11434` | Local model server |
+| `OLLAMA_MODEL` | `llama3.1` | Local generation model |
+| `OLLAMA_EMBEDDING_MODEL` | `nomic-embed-text` | Local embedding model |
+
+For Ollama, pull both models:
 
 ```powershell
 ollama pull llama3.1
+ollama pull nomic-embed-text
 ollama serve
 ```
 
-If Ollama is unavailable, syllabus processing still stores fallback generated content with `ready_for_review` status so the workflow remains testable.
+How the AI features work:
+
+- **Syllabus extraction** processes the whole document. Long syllabi are split at Unit/Module headings, extracted part by part and merged. If the model fails, the syllabus is marked `failed` with the reason shown in the UI.
+- **Subject AI assistant** uses retrieval-augmented generation. Approved syllabus units and teacher-uploaded materials are chunked and embedded (`content_chunks` table), questions are matched with hybrid semantic + keyword (BM25) search, and answers cite their sources. Without an embedding model it falls back to keyword search.
+- **AI teaching tips** turn the anonymised class understanding data into per-topic recommendations for teachers.
+
+### Evaluating AI quality
+
+`mvn test` runs offline checks on the fixtures in `backend/src/test/resources/eval`. To measure extraction and retrieval quality against a real model:
+
+```powershell
+$env:SYMPOSIUM_LIVE_EVAL="1"; $env:GEMINI_API_KEY="..."; mvn test -Dtest=LiveModelEvalTest
+```
 
 ## Frontend Setup
 
