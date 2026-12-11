@@ -74,28 +74,31 @@ public class PortalController {
   @PostMapping("/subjects/{subjectId}/enrollments")
   @ResponseStatus(HttpStatus.NO_CONTENT)
   public void enroll(@AuthenticationPrincipal ApiUser user, @PathVariable UUID subjectId, @Valid @RequestBody EnrollmentRequest request) {
-    requireTeacher(user);
-    repository.enroll(subjectId, request.userId(), request.role());
+    requireSubjectManager(user, subjectId);
+    String role = request.role() == null || request.role().isBlank() ? "student" : request.role();
+    if (!List.of("student", "teacher").contains(role)) {
+      throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Invalid enrollment role");
+    }
+    repository.enroll(subjectId, request.userId(), role);
   }
 
   @GetMapping("/subjects/{subjectId}/enrollments")
   public List<EnrolledUser> enrollments(@AuthenticationPrincipal ApiUser user, @PathVariable UUID subjectId) {
-    requireTeacher(user);
+    requireSubjectManager(user, subjectId);
     return repository.listEnrolledUsers(subjectId);
   }
 
   @DeleteMapping("/subjects/{subjectId}/enrollments/{userId}")
   @ResponseStatus(HttpStatus.NO_CONTENT)
   public void unenroll(@AuthenticationPrincipal ApiUser user, @PathVariable UUID subjectId, @PathVariable UUID userId) {
-    requireTeacher(user);
+    requireSubjectManager(user, subjectId);
     repository.unenroll(subjectId, userId);
   }
 
   @DeleteMapping("/subjects/{subjectId}")
   @ResponseStatus(HttpStatus.NO_CONTENT)
   public void deleteSubject(@AuthenticationPrincipal ApiUser user, @PathVariable UUID subjectId) {
-    requireTeacher(user);
-    ensureSubject(subjectId);
+    requireSubjectManager(user, subjectId);
     repository.deleteSubject(subjectId);
   }
 
@@ -134,8 +137,7 @@ public class PortalController {
       @RequestParam(required = false) MultipartFile file,
       @RequestParam(required = false) String textContent
   ) {
-    requireTeacher(user);
-    ensureSubject(subjectId);
+    requireSubjectManager(user, subjectId);
     Syllabus syllabus;
     if (file != null && !file.isEmpty()) {
       StoredFile storedFile = fileStorage.store(subjectId, file);
@@ -166,7 +168,7 @@ public class PortalController {
     requireSubjectAccess(user, subjectId);
     StoredFile storedFile = fileStorage.store(subjectId, file);
     Material material = repository.saveMaterial(subjectId, user.id(), title == null || title.isBlank() ? storedFile.fileName() : title, storedFile.fileName(), storedFile.contentType(), storedFile.storagePath(), storedFile.extractedText());
-    if (isTeacher(user) || isAdmin(user)) {
+    if (repository.canManageSubject(user, subjectId)) {
       retrieval.reindexSubjectAsync(subjectId);  // make the material searchable by the AI assistant
     }
     return material;
@@ -181,14 +183,17 @@ public class PortalController {
   @GetMapping("/subjects/{subjectId}/generated-content")
   public List<GeneratedContent> generatedContent(@AuthenticationPrincipal ApiUser user, @PathVariable UUID subjectId) {
     requireSubjectAccess(user, subjectId);
+    boolean canManage = repository.canManageSubject(user, subjectId);
     return repository.listGeneratedContent(subjectId).stream()
-        .filter(content -> isTeacher(user) || isAdmin(user) || "approved".equals(content.status()))
+        .filter(content -> canManage || "approved".equals(content.status()))
         .toList();
   }
 
   @PutMapping("/generated-content/{contentId}")
   public GeneratedContent updateGeneratedContent(@AuthenticationPrincipal ApiUser user, @PathVariable UUID contentId, @RequestBody UpdateGeneratedContentRequest request) {
-    requireTeacher(user);
+    UUID contentSubjectId = repository.findGeneratedContentSubjectId(contentId)
+        .orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND, "Generated content not found"));
+    requireSubjectManager(user, contentSubjectId);
     GeneratedContent updated = repository.updateGeneratedContent(contentId, request.status(), request.contentJson());
     // Improvement 1: when approved, populate canonical syllabus_topics from content_json
     if ("approved".equals(updated.status())) {
@@ -204,8 +209,7 @@ public class PortalController {
   @ResponseStatus(HttpStatus.ACCEPTED)
   public void regenerateNested(@AuthenticationPrincipal ApiUser user,
       @PathVariable UUID subjectId, @PathVariable UUID syllabusId) {
-    requireTeacher(user);
-    ensureSubject(subjectId);
+    requireSubjectManager(user, subjectId);
     repository.findSyllabusSubjectId(syllabusId)
         .filter(sid -> sid.equals(subjectId))
         .orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND, "Syllabus not found in this subject"));
@@ -215,9 +219,9 @@ public class PortalController {
   @PostMapping("/syllabi/{syllabusId}/regenerate")
   @ResponseStatus(HttpStatus.ACCEPTED)
   public void regenerate(@AuthenticationPrincipal ApiUser user, @PathVariable UUID syllabusId) {
-    requireTeacher(user);
     UUID subjectId = repository.findSyllabusSubjectId(syllabusId)
         .orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND, "Syllabus not found"));
+    requireSubjectManager(user, subjectId);
     contentGeneration.generateContentAsync(syllabusId, subjectId, repository.findSyllabusText(syllabusId).orElse(""));
   }
 
@@ -233,12 +237,12 @@ public class PortalController {
   public SyllabusTopic coverTopic(@AuthenticationPrincipal ApiUser user,
       @PathVariable UUID subjectId, @PathVariable UUID topicId,
       @RequestBody(required = false) Map<String, String> body) {
-    requireTeacher(user);
-    ensureSubject(subjectId);
+    requireSubjectManager(user, subjectId);
     LocalDate date = (body != null && body.containsKey("coveredOn") && body.get("coveredOn") != null)
         ? LocalDate.parse(body.get("coveredOn"))
         : LocalDate.now();
-    return repository.coverTopic(topicId, date);
+    return repository.coverTopic(subjectId, topicId, date)
+        .orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND, "Topic not found in this subject"));
   }
 
   @GetMapping("/subjects/{subjectId}/questions")
@@ -281,6 +285,10 @@ public class PortalController {
     Conversation conversation = repository.getConversation(conversationId).orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND, "Conversation not found"));
     if (!"peer_global".equals(conversation.scope())) {
       requireSubjectAccess(user, conversation.subjectId());
+      if ("llm".equals(conversation.scope()) && !user.id().equals(conversation.ownerId())
+          && !repository.canManageSubject(user, conversation.subjectId())) {
+        throw new ResponseStatusException(HttpStatus.FORBIDDEN, "This AI conversation belongs to another user");
+      }
     }
     Message userMessage = repository.addMessage(conversationId, user.id(), "user", request.content());
     if ("llm".equals(conversation.scope())) {
@@ -337,8 +345,7 @@ public class PortalController {
   /** AI-generated teaching recommendations from the class's understanding data. */
   @PostMapping("/subjects/{subjectId}/analytics/insights")
   public Map<String, Object> teachingInsights(@AuthenticationPrincipal ApiUser user, @PathVariable UUID subjectId) {
-    requireTeacher(user);
-    requireSubjectAccess(user, subjectId);
+    requireSubjectManager(user, subjectId);
     UnderstandingAnalytics analytics = repository.analytics(subjectId);
     if (analytics.totalEntries() == 0) {
       return Map.of("summary", "No understanding check-ins yet. Insights appear once students start rating topics.",
@@ -366,7 +373,7 @@ public class PortalController {
 
   @GetMapping("/subjects/{subjectId}/analytics/understanding")
   public UnderstandingAnalytics understandingAnalytics(@AuthenticationPrincipal ApiUser user, @PathVariable UUID subjectId) {
-    requireTeacher(user);
+    requireSubjectManager(user, subjectId);
     return repository.analytics(subjectId);
   }
 
@@ -382,6 +389,14 @@ public class PortalController {
     ensureSubject(subjectId);
     if (!repository.canAccessSubject(user, subjectId)) {
       throw new ResponseStatusException(HttpStatus.FORBIDDEN, "You do not have access to this subject");
+    }
+  }
+
+  /** Teacher/admin who owns or teaches this subject (admins manage every subject). */
+  private void requireSubjectManager(ApiUser user, UUID subjectId) {
+    ensureSubject(subjectId);
+    if (!repository.canManageSubject(user, subjectId)) {
+      throw new ResponseStatusException(HttpStatus.FORBIDDEN, "You are not a teacher of this subject");
     }
   }
 

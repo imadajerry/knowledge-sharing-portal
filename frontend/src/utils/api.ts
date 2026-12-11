@@ -32,6 +32,22 @@ interface RequestOptions extends RequestInit {
   auth?: boolean;
 }
 
+/** Turns an error response into a readable sentence (the API sends {"message": "..."}). */
+async function errorMessage(response: Response): Promise<string> {
+  const text = await response.text();
+  if (response.status === 429) {
+    return 'Too many requests. Please wait a minute and try again.';
+  }
+  try {
+    const body = JSON.parse(text) as { message?: string; error?: string };
+    if (body.message) return body.message;
+    if (body.error) return body.error;
+  } catch {
+    // not JSON: fall through to the raw text
+  }
+  return text || `Request failed with ${response.status}`;
+}
+
 async function request<T>(path: string, options: RequestOptions = {}): Promise<T> {
   const headers = new Headers(options.headers);
   const isFormData = options.body instanceof FormData;
@@ -50,8 +66,7 @@ async function request<T>(path: string, options: RequestOptions = {}): Promise<T
   });
 
   if (!response.ok) {
-    const message = await response.text();
-    throw new Error(message || `Request failed with ${response.status}`);
+    throw new Error(await errorMessage(response));
   }
 
   if (response.status === 204) {

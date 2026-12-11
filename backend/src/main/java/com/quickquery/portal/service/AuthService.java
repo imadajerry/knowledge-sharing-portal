@@ -33,18 +33,19 @@ public class AuthService {
     return response(match.user());
   }
 
+  /**
+   * Public sign-up always creates a student. Teachers and admins are promoted by an admin
+   * (or via ADMIN_EMAILS at startup), so nobody can grant themselves elevated access.
+   */
   public AuthResponse register(RegisterRequest request) {
-    String role = request.role() == null || request.role().isBlank() ? "student" : request.role();
-    if (!role.equals("student") && !role.equals("teacher") && !role.equals("admin")) {
-      throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Invalid role");
-    }
+    String role = "student";
     try {
       ApiUser user = repository.createUser(
           request.name(),
           request.email(),
           passwordEncoder.encode(request.password()),
           role,
-          role.equals("teacher") ? "T" : role.equals("admin") ? "A" : "S"
+          "S"
       );
       return response(user);
     } catch (DuplicateKeyException e) {

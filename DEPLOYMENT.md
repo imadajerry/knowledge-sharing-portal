@@ -55,6 +55,8 @@ The backend natively supports **Google Gemini Flash / Flash-Lite** with automati
    - `GEMINI_API_KEY`: `<your-gemini-api-key>`
    - `GEMINI_MODEL`: `gemini-flash-latest`
    - `CORS_ORIGINS`: `https://<your-vercel-app>.vercel.app,http://localhost:5173`
+   - `APP_ENV`: `production` (refuses to start with a weak `JWT_SECRET` and skips demo accounts)
+   - `ADMIN_EMAILS`: `<your-email>` (sign up once, then restart: this account is promoted to admin)
 7. Click **Create Web Service**.
 8. Once deployed, Render will provide your public backend URL: `https://symposium-backend.onrender.com`.
 
@@ -131,7 +133,10 @@ The services will be exposed at:
 ---
 
 ## 🔒 Production Security Checklist
-- [x] Change the default `JWT_SECRET` to a cryptographically secure random string with at least 32 characters.
+- [x] Change the default `JWT_SECRET` to a cryptographically secure random string with at least 32 characters. With `APP_ENV=production` the backend refuses to start otherwise.
+- [x] Set `APP_ENV=production`. Demo accounts are then not created. If your database already has them (for example `admin@symposium.edu` / `admin123`), delete them or change their passwords; the backend logs a `SECURITY` error while the demo admin still has its public password.
+- [x] Public sign-up only creates students. Make yourself admin with `ADMIN_EMAILS`, then promote teachers from the admin dashboard.
+- [x] Login/register (`AUTH_RATE_LIMIT_PER_MINUTE`, default 10 per IP) and AI requests (`AI_RATE_LIMIT_PER_MINUTE`, default 20 per user) are rate limited.
 - [x] Restrict `CORS_ORIGINS` to your production frontend domain.
 - [x] Use SSL/TLS (`https://` and `sslmode=require`) for all external database connections.
 - [x] Ensure file upload directory has write permissions and disk storage persistence.

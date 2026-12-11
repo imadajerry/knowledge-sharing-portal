@@ -188,7 +188,8 @@ const LoginPage: React.FC = () => {
             </button>
           </div>
 
-          {/* Demo Credentials */}
+          {/* Demo credentials: only shown in development builds, never in production */}
+          {import.meta.env.DEV && (
           <div className="mt-6 p-4 bg-blue-50 rounded-lg">
             <p className="text-xs text-blue-700 font-medium mb-2">Demo Credentials:</p>
             <div className="text-xs text-blue-600 space-y-1">
@@ -197,6 +198,7 @@ const LoginPage: React.FC = () => {
               <p>⚙️ Admin: admin@symposium.edu / admin123</p>
             </div>
           </div>
+          )}
         </div>
       </div>
     </div>

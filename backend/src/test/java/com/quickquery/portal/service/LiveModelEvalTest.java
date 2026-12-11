@@ -32,7 +32,8 @@ class LiveModelEvalTest {
         env.getOrDefault("OLLAMA_MODEL", "llama3.1"),
         env.getOrDefault("GEMINI_EMBEDDING_MODEL", "gemini-embedding-001"),
         env.getOrDefault("OLLAMA_EMBEDDING_MODEL", "nomic-embed-text"),
-        "");
+        "",
+        "development", "", false, 0, 0);
   }
 
   @Test

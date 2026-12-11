@@ -50,6 +50,25 @@ public class PortalRepository {
     createQuestion(physics.id(), student.id(), "Can you explain the difference between velocity and acceleration?");
   }
 
+  /** Promotes existing accounts with these emails to admin; returns how many changed. */
+  public int promoteToAdmin(List<String> emails) {
+    int changed = 0;
+    for (String email : emails) {
+      changed += jdbc.update("""
+          update app_users set role = 'admin', avatar = 'A', updated_at = now()
+          where lower(email) = lower(?) and role <> 'admin'
+          """, email);
+    }
+    return changed;
+  }
+
+  /** True when the seeded demo admin still exists with its published password. */
+  public boolean demoAdminUsesDefaultPassword(PasswordEncoder encoder) {
+    return findUserWithPasswordByEmail("admin@symposium.edu")
+        .map(u -> encoder.matches("admin123", u.passwordHash()))
+        .orElse(false);
+  }
+
   public ApiUser createUser(String name, String email, String passwordHash, String role, String avatar) {
     return jdbc.queryForObject("""
         insert into app_users (name, email, password_hash, role, avatar)
@@ -168,15 +187,16 @@ public class PortalRepository {
   }
 
   public List<Subject> listSubjects(ApiUser user) {
-    if (isAdmin(user) || isTeacher(user)) {
+    if (isAdmin(user)) {
       return jdbc.query("select * from subjects order by created_at desc", this::mapSubject);
     }
+    // Teachers see subjects they created or teach; students see subjects they are enrolled in.
     return jdbc.query("""
         select s.* from subjects s
-        join enrollments e on e.subject_id = s.id
-        where e.user_id = ?
+        where s.created_by = ?
+           or exists (select 1 from enrollments e where e.subject_id = s.id and e.user_id = ?)
         order by s.created_at desc
-        """, this::mapSubject, user.id());
+        """, this::mapSubject, user.id(), user.id());
   }
 
   public Optional<Subject> findSubject(UUID subjectId) {
@@ -203,12 +223,33 @@ public class PortalRepository {
         """, subjectId, userId, role == null ? "student" : role);
   }
 
+  /** Admins see every subject; everyone else needs to be its creator or enrolled in it. */
   public boolean canAccessSubject(ApiUser user, UUID subjectId) {
-    if (isAdmin(user) || isTeacher(user)) return true;
-    Integer count = jdbc.queryForObject("""
-        select count(*) from enrollments where subject_id = ? and user_id = ?
-        """, Integer.class, subjectId, user.id());
-    return count != null && count > 0;
+    if (isAdmin(user)) return true;
+    Boolean ok = jdbc.queryForObject("""
+        select exists (select 1 from subjects where id = ? and created_by = ?)
+            or exists (select 1 from enrollments where subject_id = ? and user_id = ?)
+        """, Boolean.class, subjectId, user.id(), subjectId, user.id());
+    return Boolean.TRUE.equals(ok);
+  }
+
+  /** Admins manage every subject; a teacher manages subjects they created or are enrolled in as a teacher. */
+  public boolean canManageSubject(ApiUser user, UUID subjectId) {
+    if (isAdmin(user)) return true;
+    if (!isTeacher(user)) return false;
+    Boolean ok = jdbc.queryForObject("""
+        select exists (select 1 from subjects where id = ? and created_by = ?)
+            or exists (select 1 from enrollments where subject_id = ? and user_id = ? and role = 'teacher')
+        """, Boolean.class, subjectId, user.id(), subjectId, user.id());
+    return Boolean.TRUE.equals(ok);
+  }
+
+  public Optional<UUID> findGeneratedContentSubjectId(UUID contentId) {
+    try {
+      return Optional.ofNullable(jdbc.queryForObject("select subject_id from generated_content where id = ?", UUID.class, contentId));
+    } catch (EmptyResultDataAccessException e) {
+      return Optional.empty();
+    }
   }
 
   public Syllabus saveSyllabus(UUID subjectId, UUID uploadedBy, String fileName, String contentType, String storagePath, String extractedText, String status, String errorMessage) {
@@ -329,12 +370,12 @@ public class PortalRepository {
   }
 
   /** Improvement 2: teacher marks a topic as covered today (idempotent). */
-  public SyllabusTopic coverTopic(UUID topicId, LocalDate coveredOn) {
-    return jdbc.queryForObject("""
+  public Optional<SyllabusTopic> coverTopic(UUID subjectId, UUID topicId, LocalDate coveredOn) {
+    return jdbc.query("""
         update syllabus_topics set covered_on = ?
-        where id = ?
+        where id = ? and subject_id = ?
         returning id, subject_id, generated_content_id, module_title, topic_name, sort_order, covered_on, created_at
-        """, this::mapSyllabusTopic, coveredOn, topicId);
+        """, this::mapSyllabusTopic, coveredOn, topicId, subjectId).stream().findFirst();
   }
 
   public List<GeneratedContent> listGeneratedContent(UUID subjectId) {

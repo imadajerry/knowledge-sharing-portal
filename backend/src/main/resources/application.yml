@@ -1,5 +1,7 @@
 server:
   port: ${PORT:${SERVER_PORT:8080}}
+  # Trust X-Forwarded-For from the platform proxy (Render, nginx) so rate limits see the real client IP.
+  forward-headers-strategy: native
 
 spring:
   application:
@@ -7,7 +9,7 @@ spring:
   datasource:
     url: ${SPRING_DATASOURCE_URL:${DB_URL:jdbc:postgresql://localhost:5432/symposium}}
     username: ${SPRING_DATASOURCE_USERNAME:${DB_USERNAME:postgres}}
-    password: ${SPRING_DATASOURCE_PASSWORD:${DB_PASSWORD:jerryPOST0}}
+    password: ${SPRING_DATASOURCE_PASSWORD:${DB_PASSWORD:postgres}}
   flyway:
     enabled: true
   servlet:
@@ -26,3 +28,8 @@ quickquery:
   gemini-embedding-model: ${GEMINI_EMBEDDING_MODEL:gemini-embedding-001}
   ollama-embedding-model: ${OLLAMA_EMBEDDING_MODEL:nomic-embed-text}
   cors-origins: ${CORS_ORIGINS:http://localhost:5173,http://localhost:5174}
+  environment: ${APP_ENV:development}
+  admin-emails: ${ADMIN_EMAILS:}
+  seed-demo-data: ${SEED_DEMO_DATA:}
+  auth-rate-limit-per-minute: ${AUTH_RATE_LIMIT_PER_MINUTE:10}
+  ai-rate-limit-per-minute: ${AI_RATE_LIMIT_PER_MINUTE:20}

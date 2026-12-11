@@ -2,6 +2,7 @@ package com.quickquery.portal.model;
 
 import jakarta.validation.constraints.Email;
 import jakarta.validation.constraints.NotBlank;
+import jakarta.validation.constraints.Size;
 import jakarta.validation.constraints.NotNull;
 import java.time.Instant;
 import java.time.LocalDate;
@@ -13,7 +14,12 @@ public final class ApiDtos {
 
   public record AuthResponse(String token, ApiUser user) {}
   public record LoginRequest(@Email @NotBlank String email, @NotBlank String password) {}
-  public record RegisterRequest(@NotBlank String name, @Email @NotBlank String email, @NotBlank String password, String role) {}
+  /** {@code role} is accepted for backwards compatibility but ignored: sign-up always creates a student. */
+  public record RegisterRequest(
+      @NotBlank @Size(max = 100) String name,
+      @Email @NotBlank @Size(max = 254) String email,
+      @NotBlank @Size(min = 8, max = 128, message = "Password must be 8 to 128 characters") String password,
+      String role) {}
 
   public record ClassGroup(UUID id, String name, String description, UUID createdBy, Instant createdAt) {}
   public record CreateClassRequest(@NotBlank String name, String description) {}

@@ -37,7 +37,10 @@ services:
       DB_URL: jdbc:postgresql://db:5432/${POSTGRES_DB:-symposium}
       DB_USERNAME: ${POSTGRES_USER:-postgres}
       DB_PASSWORD: ${POSTGRES_PASSWORD:-postgres}
-      JWT_SECRET: ${JWT_SECRET:-super-secret-production-jwt-key-minimum-32-chars-long!}
+      JWT_SECRET: ${JWT_SECRET:?Set JWT_SECRET in .env to a random string of at least 32 characters}
+      APP_ENV: ${APP_ENV:-production}
+      ADMIN_EMAILS: ${ADMIN_EMAILS:-}
+      SEED_DEMO_DATA: ${SEED_DEMO_DATA:-}
       JWT_TTL_SECONDS: ${JWT_TTL_SECONDS:-86400}
       GEMINI_API_KEY: ${GEMINI_API_KEY:-}
       GEMINI_MODEL: ${GEMINI_MODEL:-gemini-flash-latest}

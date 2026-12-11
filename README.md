@@ -53,13 +53,15 @@ OLLAMA_MODEL=llama3.1
 CORS_ORIGINS=http://localhost:5173
 ```
 
-Flyway creates the schema automatically on backend startup. Demo users are seeded when the database is empty:
+Flyway creates the schema automatically on backend startup. Outside production (`APP_ENV` is not `production`), demo users are seeded when the database is empty:
 
 ```text
 Student: alex@student.com / student123
 Teacher: sarah@symposium.edu / teacher123
 Admin: admin@symposium.edu / admin123
 ```
+
+Public sign-up creates student accounts only. To get an admin account in production, sign up, set `ADMIN_EMAILS=<your email>` and restart the backend; then promote teachers from the admin dashboard.
 
 ## AI Setup
 

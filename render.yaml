@@ -27,6 +27,10 @@ services:
         value: gemini-flash-latest
       - key: CORS_ORIGINS
         value: https://your-frontend.vercel.app,http://localhost:5173
+      - key: APP_ENV
+        value: production
+      - key: ADMIN_EMAILS
+        sync: false
 
 databases:
   - name: symposium-postgres
