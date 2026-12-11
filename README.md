@@ -75,6 +75,9 @@ The backend uses Google Gemini when `GEMINI_API_KEY` is set, and a local Ollama 
 | `OLLAMA_URL` | `http://localhost:11434` | Local model server |
 | `OLLAMA_MODEL` | `llama3.1` | Local generation model |
 | `OLLAMA_EMBEDDING_MODEL` | `nomic-embed-text` | Local embedding model |
+| `OLLAMA_VISION_MODEL` | (empty) | Optional local vision model (e.g. `llava`) to read images without Gemini |
+| `GEMINI_BASE_URL` | `https://generativelanguage.googleapis.com` | Override only for a proxy or tests |
+| `AI_RATE_LIMIT_PER_MINUTE` | `20` | AI requests allowed per user per minute |
 
 For Ollama, pull both models:
 
@@ -89,6 +92,9 @@ How the AI features work:
 - **Syllabus extraction** processes the whole document. Long syllabi are split at Unit/Module headings, extracted part by part and merged. If the model fails, the syllabus is marked `failed` with the reason shown in the UI.
 - **Subject AI assistant** uses retrieval-augmented generation. Approved syllabus units and teacher-uploaded materials are chunked and embedded (`content_chunks` table), questions are matched with hybrid semantic + keyword (BM25) search, and answers cite their sources. Without an embedding model it falls back to keyword search.
 - **AI teaching tips** turn the anonymised class understanding data into per-topic recommendations for teachers.
+- **Streaming answers**: the assistant's reply appears word by word (`POST /api/conversations/{id}/messages/stream`, Server-Sent Events). Behind your own reverse proxy, keep response buffering off for `/api/` (the backend sends `X-Accel-Buffering: no` for nginx).
+- **Practice quizzes**: students pick a topic and get a multiple-choice quiz written from the approved course content. Answers are graded on the server and the score is saved as an understanding check-in (tag `practice-quiz`), so it feeds the teacher analytics.
+- **Reading scanned files**: scanned PDFs and images are transcribed with Gemini vision (or `OLLAMA_VISION_MODEL`), and `.docx` text is extracted, so they can be used for syllabus generation and the assistant.
 
 ### Evaluating AI quality
 
