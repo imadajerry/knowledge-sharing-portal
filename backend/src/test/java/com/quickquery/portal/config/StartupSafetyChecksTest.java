@@ -12,7 +12,7 @@ import org.junit.jupiter.api.Test;
 class StartupSafetyChecksTest {
 
   private static QuickQueryProperties props(String secret, String env, Boolean seed) {
-    return new QuickQueryProperties(secret, 3600, "uploads", "", "m", "u", "m", "e", "e", "*", env, "", seed, 10, 20);
+    return new QuickQueryProperties(secret, 3600, "uploads", "", "m", "u", "m", "e", "e", "*", env, "", seed, 10, 20, null, null);
   }
 
   @Test

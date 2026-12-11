@@ -33,3 +33,5 @@ quickquery:
   seed-demo-data: ${SEED_DEMO_DATA:}
   auth-rate-limit-per-minute: ${AUTH_RATE_LIMIT_PER_MINUTE:10}
   ai-rate-limit-per-minute: ${AI_RATE_LIMIT_PER_MINUTE:20}
+  gemini-base-url: ${GEMINI_BASE_URL:https://generativelanguage.googleapis.com}
+  ollama-vision-model: ${OLLAMA_VISION_MODEL:}

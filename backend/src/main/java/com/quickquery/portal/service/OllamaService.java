@@ -52,7 +52,7 @@ public class OllamaService {
         .requestFactory(factory)
         .build();
     this.geminiRestClient = RestClient.builder()
-        .baseUrl("https://generativelanguage.googleapis.com")
+        .baseUrl(properties.geminiBaseUrlOrDefault())
         .requestFactory(factory)
         .build();
   }
@@ -328,6 +328,65 @@ public class OllamaService {
       return null;
     }
     return result.json();
+  }
+
+  /** Largest file sent inline to a vision model (Gemini's inline request limit is 20 MB). */
+  static final int MAX_VISION_BYTES = 15 * 1024 * 1024;
+
+  /**
+   * Reads the text in a scanned PDF or an image (photo of a syllabus, handwritten notes, slides)
+   * with a vision model: Gemini when configured, otherwise an Ollama vision model if one is set.
+   * Returns null when no vision model is available or the call fails.
+   */
+  public String transcribeDocument(byte[] data, String mimeType) {
+    if (data == null || data.length == 0 || data.length > MAX_VISION_BYTES) return null;
+    String prompt = """
+        Transcribe all the text in this document exactly as written, in reading order.
+        Keep headings, numbered units/modules, lists and tables (as Markdown tables).
+        Describe any diagram or figure in one short line in square brackets.
+        Output only the transcription, with no commentary.
+        """;
+    String base64 = java.util.Base64.getEncoder().encodeToString(data);
+    if (hasGemini()) {
+      try {
+        Map<String, Object> request = Map.of(
+            "contents", List.of(Map.of("parts", List.of(
+                Map.of("inline_data", Map.of("mime_type", mimeType, "data", base64)),
+                Map.of("text", prompt)))),
+            "generationConfig", Map.of("temperature", 0.0, "maxOutputTokens", GEMINI_MAX_OUTPUT_TOKENS));
+        String body = geminiRestClient.post()
+            .uri("/v1beta/models/" + geminiModel() + ":generateContent")
+            .header("x-goog-api-key", properties.geminiApiKey())
+            .contentType(MediaType.APPLICATION_JSON)
+            .body(request)
+            .retrieve()
+            .body(String.class);
+        JsonNode candidates = body == null ? null : MAPPER.readTree(body).path("candidates");
+        if (candidates != null && candidates.isArray() && !candidates.isEmpty()) {
+          String text = geminiText(candidates.get(0)).strip();
+          if (!text.isEmpty()) return text;
+        }
+      } catch (Exception e) {
+        log.warn("Gemini transcription failed: {}", abbreviate(e.getMessage(), 300));
+      }
+    }
+    String visionModel = properties.ollamaVisionModel();
+    if (visionModel != null && !visionModel.isBlank() && mimeType.startsWith("image/")) {
+      try {
+        Map<String, Object> request = new LinkedHashMap<>();
+        request.put("model", visionModel);
+        request.put("prompt", prompt);
+        request.put("images", List.of(base64));
+        request.put("stream", false);
+        JsonNode response = restClient.post().uri("/api/generate")
+            .contentType(MediaType.APPLICATION_JSON).body(request).retrieve().body(JsonNode.class);
+        String text = response == null ? "" : response.path("response").asText("").strip();
+        if (!text.isEmpty()) return text;
+      } catch (Exception e) {
+        log.warn("Ollama vision transcription failed: {}", abbreviate(e.getMessage(), 300));
+      }
+    }
+    return null;
   }
 
   public boolean hasGemini() {

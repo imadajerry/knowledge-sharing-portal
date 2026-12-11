@@ -40,7 +40,7 @@ const CourseUpload: React.FC<CourseUploadProps> = ({ onClose, onSuccess }) => {
       };
       reader.readAsDataURL(file);
       setUploadType('image');
-    } else if (file.type === 'application/pdf') {
+    } else if (file.type === 'application/pdf' || file.name.toLowerCase().endsWith('.docx')) {
       setPreviewUrl('');
       setUploadType('pdf');
     }
@@ -145,7 +145,7 @@ const CourseUpload: React.FC<CourseUploadProps> = ({ onClose, onSuccess }) => {
             <div className="grid grid-cols-3 gap-3">
               {[
                 { type: 'text' as const, icon: Type, label: 'Text' },
-                { type: 'pdf' as const, icon: FileText, label: 'PDF' },
+                { type: 'pdf' as const, icon: FileText, label: 'PDF / Word' },
                 { type: 'image' as const, icon: Image, label: 'Image' },
               ].map(({ type, icon: Icon, label }) => (
                 <button
@@ -186,13 +186,13 @@ const CourseUpload: React.FC<CourseUploadProps> = ({ onClose, onSuccess }) => {
           ) : (
             <div>
               <label className="block text-sm font-medium text-gray-700 mb-2">
-                Upload {uploadType === 'pdf' ? 'PDF' : 'Image'}
+                Upload {uploadType === 'pdf' ? 'PDF or Word document' : 'Image'}
               </label>
               
               <input
                 ref={fileInputRef}
                 type="file"
-                accept={uploadType === 'pdf' ? '.pdf' : 'image/*'}
+                accept={uploadType === 'pdf' ? '.pdf,.docx' : 'image/*'}
                 onChange={handleFileChange}
                 className="hidden"
               />
@@ -217,7 +217,7 @@ const CourseUpload: React.FC<CourseUploadProps> = ({ onClose, onSuccess }) => {
                     <Upload className="w-8 h-8" />
                     <span>Click to upload or drag and drop</span>
                     <span className="text-xs">
-                      {uploadType === 'pdf' ? 'PDF files only' : 'PNG, JPG, GIF up to 10MB'}
+                      {uploadType === 'pdf' ? 'PDF or .docx, scanned PDFs are read by AI' : 'PNG, JPG, GIF up to 10MB, text is read by AI'}
                     </span>
                   </div>
                 )}
