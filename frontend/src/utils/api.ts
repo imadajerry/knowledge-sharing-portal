@@ -12,6 +12,7 @@ import type {
   Syllabus,
   SyllabusTopic,
   UnderstandingAnalytics,
+  TeachingInsights,
   UnderstandingEntry,
   User,
   UserSummary,
@@ -208,6 +209,8 @@ export const api = {
   myUnderstanding: (subjectId: string) => request<UnderstandingEntry[]>(`/subjects/${subjectId}/understanding/me`),
   understandingAnalytics: (subjectId: string) =>
     request<UnderstandingAnalytics>(`/subjects/${subjectId}/analytics/understanding`),
+  teachingInsights: (subjectId: string) =>
+    request<TeachingInsights>(`/subjects/${subjectId}/analytics/insights`, { method: 'POST' }),
 
   users: (search?: string) =>
     request<UserSummary[]>(`/users${search ? `?search=${encodeURIComponent(search)}` : ''}`),

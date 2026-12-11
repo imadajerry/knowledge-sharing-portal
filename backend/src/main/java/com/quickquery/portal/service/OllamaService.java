@@ -241,6 +241,49 @@ public class OllamaService {
     return cited.isEmpty() ? "" : "\n\n**Sources:** " + String.join(" · ", cited);
   }
 
+  /**
+   * Turns class understanding analytics into concrete teaching recommendations.
+   * Returns JSON {@code {"summary": "...", "recommendations": [{"topic","issue","action"}]}},
+   * or null when the model is unavailable. No student names are sent to the model.
+   */
+  public JsonNode teachingInsights(String subjectTitle, String analyticsReport, List<RetrievalService.Retrieved> syllabusContext) {
+    StringBuilder context = new StringBuilder();
+    for (RetrievalService.Retrieved r : syllabusContext) {
+      context.append("- ").append(r.sourceTitle()).append(": ").append(abbreviate(r.content().replace('\n', ' '), 400)).append('\n');
+    }
+    String prompt = """
+        You are an experienced instructional coach helping the teacher of "%s".
+        Below is anonymised data on how well students say they understand each topic
+        (scores from 1 = lost to 5 = mastered), plus the relevant parts of the syllabus.
+
+        Write practical, specific recommendations for the next few classes. Prioritise the
+        weakest topics with the most responses, use the students' notes and tags to find the
+        likely misconception, and suggest a concrete classroom activity, example or check for each.
+
+        Output ONLY valid JSON with this schema:
+        {
+          "summary": "<two sentences on the overall state of the class>",
+          "recommendations": [
+            {"topic": "<topic name>", "issue": "<likely difficulty, one sentence>", "action": "<what to do in class, one or two sentences>"}
+          ]
+        }
+        Give between 2 and 5 recommendations.
+
+        Class data:
+        %s
+
+        Relevant syllabus:
+        %s
+        """.formatted(subjectTitle == null ? "this course" : subjectTitle, analyticsReport,
+        context.isEmpty() ? "(no approved syllabus yet)" : context.toString());
+    LlmJson result = generateJson(prompt);
+    if (result.json() == null) {
+      log.warn("Teaching insights generation failed: {}", result.error());
+      return null;
+    }
+    return result.json();
+  }
+
   public boolean hasGemini() {
     return properties.geminiApiKey() != null && !properties.geminiApiKey().isBlank();
   }
