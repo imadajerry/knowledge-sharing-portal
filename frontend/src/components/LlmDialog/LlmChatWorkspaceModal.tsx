@@ -95,7 +95,7 @@ export const LlmChatWorkspaceModal: React.FC<LlmChatWorkspaceModalProps> = ({
     ) {
       setOptimisticMessage(null);
     }
-  }, [activeConversation, optimisticMessage]);
+  }, [activeConversation, optimisticMessage, setOptimisticMessage]);
 
   // Auto-scroll when messages update
   useEffect(() => {

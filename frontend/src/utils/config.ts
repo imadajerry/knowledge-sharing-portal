@@ -2,7 +2,6 @@
 export const config = {
   env: import.meta.env.VITE_APP_ENV || 'development',
   apiUrl: import.meta.env.VITE_API_URL || 'http://localhost:8080/api',
-  enableMockAuth: import.meta.env.VITE_ENABLE_MOCK_AUTH === 'true',
   enableDebug: import.meta.env.VITE_ENABLE_DEBUG === 'true',
   
   get isDevelopment() {

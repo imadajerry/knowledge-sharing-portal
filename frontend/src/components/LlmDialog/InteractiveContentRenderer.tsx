@@ -14,6 +14,12 @@ interface InteractiveContentRendererProps {
   content: string;
 }
 
+interface CodeBlock {
+  placeholder: string;
+  language: string;
+  code: string;
+}
+
 interface MetadataItem {
   key: string;
   value: string;
@@ -33,7 +39,7 @@ export const InteractiveContentRenderer: React.FC<InteractiveContentRendererProp
   });
 
   // 1. Extract Code Blocks first to avoid tampering with code contents
-  const codeBlocks: { placeholder: string; language: string; code: string }[] = [];
+  const codeBlocks: CodeBlock[] = [];
   let processedContent = content;
 
   const codeBlockRegex = /```([a-zA-Z0-9-]*)\n([\s\S]*?)```/g;
@@ -85,7 +91,7 @@ export const InteractiveContentRenderer: React.FC<InteractiveContentRendererProp
   const sectionSplitRegex = /(?:\n|^)(?:###|##|\*\*)\s*(Course Objectives|Objectives|Examination Scheme|Grading Scheme|Syllabus Outline|Syllabus Modules|Syllabus Overview|Prerequisites|Recommended Books|Reference Books|Grading Pattern|Syllabus|Evaluation):\*\*?\s*(?:\n|$)/gi;
   
   const splitParts = processedContent.split(sectionSplitRegex);
-  let introText = splitParts[0] || '';
+  const introText = splitParts[0] || '';
   
   // Find all matches for headers to get their titles
   const headerMatches: string[] = [];
@@ -278,7 +284,7 @@ export const InteractiveContentRenderer: React.FC<InteractiveContentRendererProp
 };
 
 // Render inner markdown-like content (handles tables, lists, bold, inline code, blocks)
-function renderInnerContent(text: string, codeBlocks: any[]): React.ReactNode {
+function renderInnerContent(text: string, codeBlocks: CodeBlock[]): React.ReactNode {
   if (!text) return null;
 
   // Split content by table blocks and code block placeholders
