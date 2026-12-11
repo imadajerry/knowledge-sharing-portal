@@ -21,7 +21,7 @@ import org.springframework.web.filter.OncePerRequestFilter;
 public class RateLimitFilter extends OncePerRequestFilter {
   /** POST endpoints that call the AI model. */
   private static final Pattern AI_PATHS = Pattern.compile(
-      "^/api/(conversations/[^/]+/messages"
+      "^/api/(conversations/[^/]+/messages(/stream)?"
           + "|subjects/[^/]+/analytics/insights"
           + "|subjects/[^/]+/quizzes"
           + "|subjects/[^/]+/syllabi"

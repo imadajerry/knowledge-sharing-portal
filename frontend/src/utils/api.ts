@@ -12,6 +12,7 @@ import type {
   Syllabus,
   SyllabusTopic,
   UnderstandingAnalytics,
+  Message,
   Quiz,
   QuizResult,
   TeachingInsights,
@@ -32,6 +33,15 @@ export const tokenStore = {
 
 interface RequestOptions extends RequestInit {
   auth?: boolean;
+}
+
+/** The streaming endpoint could not be used (e.g. an older backend); callers can fall back. */
+export class StreamUnavailableError extends Error {
+  readonly status: number;
+  constructor(message: string, status: number) {
+    super(message);
+    this.status = status;
+  }
 }
 
 /** Turns an error response into a readable sentence (the API sends {"message": "..."}). */
@@ -197,6 +207,51 @@ export const api = {
       method: 'POST',
       body: JSON.stringify({ title, scope }),
     }).then(mapConversation),
+  /**
+   * Sends a message to an AI conversation and streams the answer: onToken receives each piece of
+   * text as the model writes it. Resolves with the saved assistant message.
+   */
+  async streamMessage(conversationId: string, content: string, onToken: (text: string) => void): Promise<Message> {
+    const headers = new Headers({ 'Content-Type': 'application/json', Accept: 'text/event-stream' });
+    const token = tokenStore.get();
+    if (token) headers.set('Authorization', `Bearer ${token}`);
+    const response = await fetch(`${config.apiUrl}/conversations/${conversationId}/messages/stream`, {
+      method: 'POST',
+      headers,
+      body: JSON.stringify({ content }),
+    });
+    if (!response.ok || !response.body) {
+      throw new StreamUnavailableError(await errorMessage(response), response.status);
+    }
+    const reader = response.body.getReader();
+    const decoder = new TextDecoder();
+    let buffer = '';
+    let saved: Message | null = null;
+    for (;;) {
+      const { value, done } = await reader.read();
+      if (done) break;
+      buffer += decoder.decode(value, { stream: true });
+      // SSE events are separated by a blank line
+      let boundary: number;
+      while ((boundary = buffer.search(/\r?\n\r?\n/)) !== -1) {
+        const rawEvent = buffer.slice(0, boundary);
+        buffer = buffer.slice(boundary).replace(/^\r?\n\r?\n/, '');
+        let event = 'message';
+        const dataLines: string[] = [];
+        for (const line of rawEvent.split(/\r?\n/)) {
+          if (line.startsWith('event:')) event = line.slice(6).trim();
+          else if (line.startsWith('data:')) dataLines.push(line.slice(5).replace(/^ /, ''));
+        }
+        if (dataLines.length === 0) continue;
+        const data = JSON.parse(dataLines.join('\n'));
+        if (event === 'token') onToken(data.t as string);
+        else if (event === 'done') saved = data as Message;
+        else if (event === 'error') throw new Error(data.message ?? 'The AI assistant hit an error.');
+      }
+    }
+    if (!saved) throw new Error('The AI answer was interrupted. Please try again.');
+    return saved;
+  },
   addMessage: (conversationId: string, content: string) =>
     request(`/conversations/${conversationId}/messages`, {
       method: 'POST',

@@ -16,7 +16,10 @@ import java.time.LocalDate;
 import java.util.List;
 import java.util.Map;
 import java.util.UUID;
+import jakarta.servlet.http.HttpServletResponse;
 import org.springframework.http.HttpStatus;
+import org.springframework.http.MediaType;
+import org.springframework.web.servlet.mvc.method.annotation.SseEmitter;
 import org.springframework.security.core.annotation.AuthenticationPrincipal;
 import org.springframework.web.bind.annotation.DeleteMapping;
 import org.springframework.web.bind.annotation.GetMapping;
@@ -289,14 +292,7 @@ public class PortalController {
 
   @PostMapping("/conversations/{conversationId}/messages")
   public Message addMessage(@AuthenticationPrincipal ApiUser user, @PathVariable UUID conversationId, @Valid @RequestBody CreateTextRequest request) {
-    Conversation conversation = repository.getConversation(conversationId).orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND, "Conversation not found"));
-    if (!"peer_global".equals(conversation.scope())) {
-      requireSubjectAccess(user, conversation.subjectId());
-      if ("llm".equals(conversation.scope()) && !user.id().equals(conversation.ownerId())
-          && !repository.canManageSubject(user, conversation.subjectId())) {
-        throw new ResponseStatusException(HttpStatus.FORBIDDEN, "This AI conversation belongs to another user");
-      }
-    }
+    Conversation conversation = writableConversation(user, conversationId);
     Message userMessage = repository.addMessage(conversationId, user.id(), "user", request.content());
     if ("llm".equals(conversation.scope())) {
       String subjectTitle = repository.findSubject(conversation.subjectId())
@@ -311,6 +307,76 @@ public class PortalController {
       repository.addMessage(conversationId, null, "llm", answer);
     }
     return userMessage;
+  }
+
+  /**
+   * Like {@link #addMessage} for AI conversations, but streams the answer as Server-Sent Events:
+   * {@code token} events carry {"t": "<text>"} pieces, then {@code done} carries the saved
+   * assistant message (or {@code error} carries {"message"}).
+   */
+  @PostMapping(value = "/conversations/{conversationId}/messages/stream", produces = MediaType.TEXT_EVENT_STREAM_VALUE)
+  public SseEmitter streamMessage(@AuthenticationPrincipal ApiUser user, @PathVariable UUID conversationId,
+      @Valid @RequestBody CreateTextRequest request, HttpServletResponse response) {
+    Conversation conversation = writableConversation(user, conversationId);
+    if (!"llm".equals(conversation.scope())) {
+      throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Only AI conversations can be streamed");
+    }
+    repository.addMessage(conversationId, user.id(), "user", request.content());
+    response.setHeader("X-Accel-Buffering", "no");  // let nginx pass events through immediately
+    response.setHeader("Cache-Control", "no-cache");
+    SseEmitter emitter = new SseEmitter(300_000L);
+    STREAM_EXECUTOR.execute(() -> {
+      try {
+        String subjectTitle = repository.findSubject(conversation.subjectId()).map(s -> s.title()).orElse(null);
+        List<OllamaService.Turn> history = conversation.messages().stream()
+            .map(m -> new OllamaService.Turn(m.senderType(), m.content()))
+            .toList();
+        String answer = ollama.streamStudentAnswer(request.content(), subjectTitle,
+            retrieval.retrieve(conversation.subjectId(), request.content()), history,
+            piece -> send(emitter, "token", Map.of("t", piece)));
+        Message saved = repository.addMessage(conversationId, null, "llm", answer);
+        send(emitter, "done", saved);
+        emitter.complete();
+      } catch (ClientGoneException gone) {
+        log.debug("Client left the stream for conversation {}", conversationId);
+      } catch (Exception e) {
+        log.warn("Streaming answer failed for conversation {}: {}", conversationId, e.getMessage());
+        try {
+          send(emitter, "error", Map.of("message", "The AI assistant hit an error. Please try again."));
+          emitter.complete();
+        } catch (ClientGoneException ignored) {
+          // nothing to tell
+        }
+      }
+    });
+    return emitter;
+  }
+
+  private static final java.util.concurrent.ExecutorService STREAM_EXECUTOR =
+      java.util.concurrent.Executors.newVirtualThreadPerTaskExecutor();
+
+  private static final class ClientGoneException extends RuntimeException {
+    ClientGoneException(Throwable cause) { super(cause); }
+  }
+
+  private static void send(SseEmitter emitter, String event, Object data) {
+    try {
+      emitter.send(SseEmitter.event().name(event).data(data, MediaType.APPLICATION_JSON));
+    } catch (Exception e) {
+      throw new ClientGoneException(e);
+    }
+  }
+
+  private Conversation writableConversation(ApiUser user, UUID conversationId) {
+    Conversation conversation = repository.getConversation(conversationId).orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND, "Conversation not found"));
+    if (!"peer_global".equals(conversation.scope())) {
+      requireSubjectAccess(user, conversation.subjectId());
+      if ("llm".equals(conversation.scope()) && !user.id().equals(conversation.ownerId())
+          && !repository.canManageSubject(user, conversation.subjectId())) {
+        throw new ResponseStatusException(HttpStatus.FORBIDDEN, "This AI conversation belongs to another user");
+      }
+    }
+    return conversation;
   }
 
   @GetMapping("/peer-threads")

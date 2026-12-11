@@ -25,7 +25,9 @@ const SentimentWidget: React.FC = () => {
 
   const [selectedTopicId, setSelectedTopicId] = useState('');
   const [customTopic, setCustomTopic] = useState('');
-  const [isCustom, setIsCustom] = useState(false);
+  const [isCustomChoice, setIsCustom] = useState(false);
+  // With no syllabus topics yet, the free-text topic box is the only option.
+  const isCustom = isCustomChoice || syllabusTopics.length === 0;
   const [tags, setTags] = useState('');
   const [lastSubmission, setLastSubmission] = useState<UnderstandingLevel | null>(null);
   const [insights, setInsights] = useState<TeachingInsights | null>(null);

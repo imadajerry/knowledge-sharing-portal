@@ -14,7 +14,7 @@ import type {
   UnderstandingEntry,
   UnderstandingLevel,
 } from '../types';
-import { api } from '../utils/api';
+import { api, StreamUnavailableError } from '../utils/api';
 import { logger } from '../utils/config';
 import { useAuth } from './AuthContext';
 
@@ -32,6 +32,7 @@ export const DataProvider = ({ children }: DataProviderProps) => {
   const [syllabi, setSyllabi] = useState<Syllabus[]>([]);
   const [materials, setMaterials] = useState<Material[]>([]);
   const [conversations, setConversations] = useState<Conversation[]>([]);
+  const [streamingReply, setStreamingReply] = useState<{ conversationId: string; text: string } | null>(null);
   const [peerThreads, setPeerThreads] = useState<Conversation[]>([]);
   const [understandingEntries, setUnderstandingEntries] = useState<UnderstandingEntry[]>([]);
   const [understandingAnalytics, setUnderstandingAnalytics] = useState<UnderstandingAnalytics | null>(null);
@@ -190,8 +191,28 @@ export const DataProvider = ({ children }: DataProviderProps) => {
   };
 
   const sendConversationMessage = async (conversationId: string, content: string) => {
-    await api.addMessage(conversationId, content);
-    if (activeCourseId) setConversations(await api.conversations(activeCourseId));
+    const isLlm = conversations.find((c) => c.id === conversationId)?.scope !== 'subject';
+    if (isLlm) {
+      setStreamingReply({ conversationId, text: '' });
+      try {
+        await api.streamMessage(conversationId, content, (piece) =>
+          setStreamingReply((prev) => ({ conversationId, text: (prev?.text ?? '') + piece })));
+      } catch (err) {
+        // Older backend without streaming, or a non-AI conversation: send the normal way.
+        if (!(err instanceof StreamUnavailableError) || ![400, 404, 405].includes(err.status)) {
+          setStreamingReply(null);
+          throw err;
+        }
+        await api.addMessage(conversationId, content);
+      }
+    } else {
+      await api.addMessage(conversationId, content);
+    }
+    try {
+      if (activeCourseId) setConversations(await api.conversations(activeCourseId));
+    } finally {
+      setStreamingReply(null);
+    }
   };
 
   const addPeerThread = async (title: string) => {
@@ -238,6 +259,7 @@ export const DataProvider = ({ children }: DataProviderProps) => {
     conversations,
     startLlmConversation,
     sendConversationMessage,
+    streamingReply,
     peerThreads,
     addPeerThread,
     addPeerReply,

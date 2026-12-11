@@ -341,7 +341,7 @@ function renderTablesAndLists(text: string): React.ReactNode {
       }
 
       // Check for List elements
-      const listMatch = line.match(/^(\s*)(?:-\s*|\*\s*|•\s*)(.*)/);
+      const listMatch = line.match(/^(\s*)(?:-\s+|\*\s+|•\s*)(.*)/);  // '**bold**' and '-5' are not list items
       const numberListMatch = line.match(/^(\s*)(\d+)\.\s*(.*)/);
 
       if (listMatch) {

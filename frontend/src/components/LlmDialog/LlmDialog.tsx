@@ -3,6 +3,7 @@ import { Bot, Loader, Send, Maximize2, ClipboardList, BarChart2, X } from 'lucid
 import { useData } from '../../context';
 import type { Message } from '../../types';
 import { InteractiveContentRenderer } from './InteractiveContentRenderer';
+import { withoutPageContext } from './pageContext';
 import { LlmChatWorkspaceModal } from './LlmChatWorkspaceModal';
 
 interface LlmDialogProps {
@@ -11,7 +12,7 @@ interface LlmDialogProps {
 }
 
 const LlmDialog: React.FC<LlmDialogProps> = ({ pageContext, onClose }) => {
-  const { conversations, startLlmConversation, sendConversationMessage } = useData();
+  const { conversations, startLlmConversation, sendConversationMessage, streamingReply } = useData();
   const [draft, setDraft] = useState('');
   const [activeConversationId, setActiveConversationId] = useState<string | null>(null);
   const [isWaiting, setIsWaiting] = useState(false);
@@ -34,16 +35,28 @@ const LlmDialog: React.FC<LlmDialogProps> = ({ pageContext, onClose }) => {
   // Build the display messages: real messages + optimistic user message if pending
   const displayMessages = useMemo(() => {
     const realMessages = activeConversation?.messages ?? [];
-    if (optimisticMessage && !realMessages.some((m) => m.content === optimisticMessage.content && m.senderType === 'user')) {
-      return [...realMessages, optimisticMessage];
+    let list: Message[] = realMessages;
+    if (optimisticMessage && !realMessages.some((m) => withoutPageContext(m.content) === optimisticMessage.content && m.senderType === 'user')) {
+      list = [...realMessages, optimisticMessage];
     }
-    return realMessages;
-  }, [activeConversation, optimisticMessage]);
+    if (streamingReply?.text && streamingReply.conversationId === activeConversation?.id) {
+      list = [...list, {
+        id: 'streaming',
+        conversationId: streamingReply.conversationId,
+        senderId: undefined,
+        senderName: 'AI',
+        senderType: 'llm',
+        content: streamingReply.text,
+        createdAt: new Date(),
+      }];
+    }
+    return list;
+  }, [activeConversation, optimisticMessage, streamingReply]);
 
   // Clear optimistic message once the real conversation catches up
   useEffect(() => {
     if (optimisticMessage && activeConversation?.messages.some(
-      (m) => m.content === optimisticMessage.content && m.senderType === 'user'
+      (m) => withoutPageContext(m.content) === optimisticMessage.content && m.senderType === 'user'
     )) {
       setOptimisticMessage(null);
     }
@@ -150,13 +163,13 @@ const LlmDialog: React.FC<LlmDialogProps> = ({ pageContext, onClose }) => {
                     <InteractiveContentRenderer content={message.content} />
                   ) : (
                     <p className="text-gray-700 whitespace-pre-wrap leading-relaxed">
-                      {message.content.replace(/^\[System: .*?\]\n/, '')}
+                      {withoutPageContext(message.content)}
                     </p>
                   )}
                 </div>
               );
             })}
-            {isWaiting && (
+            {isWaiting && !(streamingReply?.text) && (
               <div className="bg-blue-50/40 border border-blue-50 rounded-xl p-3 flex items-center gap-2.5">
                 <Loader className="w-3.5 h-3.5 animate-spin text-blue-500" />
                 <p className="text-xs text-blue-500 font-semibold">AI is formulating answer...</p>

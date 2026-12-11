@@ -33,7 +33,8 @@ public class SecurityConfig {
         .cors(cors -> {})
         .sessionManagement(session -> session.sessionCreationPolicy(SessionCreationPolicy.STATELESS))
         .authorizeHttpRequests(auth -> auth
-            .dispatcherTypeMatchers(jakarta.servlet.DispatcherType.ERROR).permitAll()
+            // error pages and the async dispatch that finishes a streamed (SSE) response
+            .dispatcherTypeMatchers(jakarta.servlet.DispatcherType.ERROR, jakarta.servlet.DispatcherType.ASYNC).permitAll()
             .requestMatchers("/error").permitAll()
             .requestMatchers(HttpMethod.GET, "/api/health").permitAll()
             .requestMatchers("/api/auth/**").permitAll()

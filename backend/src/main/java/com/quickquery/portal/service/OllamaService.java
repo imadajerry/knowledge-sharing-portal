@@ -180,10 +180,39 @@ public class OllamaService {
    */
   public String answerStudentQuestion(String question, String subjectTitle,
       List<RetrievalService.Retrieved> sources, List<Turn> history) {
+    return streamStudentAnswer(question, subjectTitle, sources, history, null);
+  }
+
+  static final String NO_SOURCES_ANSWER = "No approved course materials are available yet for this subject. " +
+      "Please ask your teacher to upload and approve the syllabus content before using the AI assistant.";
+  static final String MODEL_UNAVAILABLE_ANSWER =
+      "I could not reach the AI model right now. Please try again in a moment or ask your teacher.";
+
+  /**
+   * Same as {@link #answerStudentQuestion} but hands each piece of the answer to {@code onToken}
+   * as the model produces it (when {@code onToken} is non-null). Returns the complete answer,
+   * including the cited-sources footer, which is also passed to {@code onToken} at the end.
+   */
+  public String streamStudentAnswer(String question, String subjectTitle,
+      List<RetrievalService.Retrieved> sources, List<Turn> history, java.util.function.Consumer<String> onToken) {
+    java.util.function.Consumer<String> sink = onToken == null ? t -> {} : onToken;
     if (sources == null || sources.isEmpty()) {
-      return "No approved course materials are available yet for this subject. " +
-          "Please ask your teacher to upload and approve the syllabus content before using the AI assistant.";
+      sink.accept(NO_SOURCES_ANSWER);
+      return NO_SOURCES_ANSWER;
     }
+    String prompt = answerPrompt(question, subjectTitle, sources, history);
+    String answer = onToken == null ? generateText(prompt, null) : streamText(prompt, sink);
+    if (answer == null || answer.isBlank()) {
+      sink.accept(MODEL_UNAVAILABLE_ANSWER);
+      return MODEL_UNAVAILABLE_ANSWER;
+    }
+    String footer = sourcesFooter(answer, sources);
+    if (!footer.isEmpty()) sink.accept(footer);
+    return answer.strip() + footer;
+  }
+
+  private String answerPrompt(String question, String subjectTitle,
+      List<RetrievalService.Retrieved> sources, List<Turn> history) {
 
     StringBuilder context = new StringBuilder();
     for (int i = 0; i < sources.size(); i++) {
@@ -220,12 +249,87 @@ public class OllamaService {
         """.formatted(subjectTitle != null ? subjectTitle : "Unknown Course", context.toString().strip())
         + (conversation.isEmpty() ? "" : "\nConversation so far:\n" + conversation)
         + "\nStudent question:\n" + question + "\n\nAnswer:";
+    return prompt;
+  }
 
-    String answer = generateText(prompt, null);
-    if (answer == null) {
-      return "I could not reach the AI model right now. Please try again in a moment or ask your teacher.";
+  /**
+   * Generates text, passing chunks to {@code sink} as they arrive (Gemini SSE or Ollama NDJSON).
+   * If streaming fails before anything was sent, falls back to a normal request and sends the
+   * whole answer at once. Returns the full text, or null when no model answered.
+   */
+  private String streamText(String prompt, java.util.function.Consumer<String> sink) {
+    StringBuilder out = new StringBuilder();
+    try {
+      if (hasGemini()) {
+        Map<String, Object> request = Map.of(
+            "contents", List.of(Map.of("parts", List.of(Map.of("text", prompt)))),
+            "generationConfig", Map.of("temperature", 0.3, "maxOutputTokens", 8192));
+        geminiRestClient.post()
+            .uri("/v1beta/models/" + geminiModel() + ":streamGenerateContent?alt=sse")
+            .header("x-goog-api-key", properties.geminiApiKey())
+            .contentType(MediaType.APPLICATION_JSON)
+            .body(request)
+            .exchange((req, res) -> {
+              if (res.getStatusCode().isError()) throw new IllegalStateException("Gemini HTTP " + res.getStatusCode().value());
+              readLines(res.getBody(), line -> {
+                if (!line.startsWith("data:")) return;
+                JsonNode candidates = MAPPER.readTree(line.substring(5).strip()).path("candidates");
+                if (candidates.isArray() && !candidates.isEmpty()) emit(geminiText(candidates.get(0)), out, sink);
+              });
+              return null;
+            });
+      } else {
+        Map<String, Object> request = new LinkedHashMap<>();
+        request.put("model", properties.ollamaModel());
+        request.put("prompt", prompt);
+        request.put("stream", true);
+        request.put("options", Map.of("num_ctx", OLLAMA_NUM_CTX));
+        restClient.post().uri("/api/generate")
+            .contentType(MediaType.APPLICATION_JSON)
+            .body(request)
+            .exchange((req, res) -> {
+              if (res.getStatusCode().isError()) throw new IllegalStateException("Ollama HTTP " + res.getStatusCode().value());
+              readLines(res.getBody(), line -> {
+                if (line.isBlank()) return;
+                JsonNode node = MAPPER.readTree(line);
+                if (node.has("error")) throw new IllegalStateException(node.path("error").asText());
+                emit(node.path("response").asText(""), out, sink);
+              });
+              return null;
+            });
+      }
+    } catch (Exception e) {
+      log.warn("Streaming generation failed after {} chars: {}", out.length(), abbreviate(e.getMessage(), 300));
+      if (out.isEmpty()) {
+        String whole = generateText(prompt, null);
+        if (whole != null) sink.accept(whole);
+        return whole;
+      }
     }
-    return answer.strip() + sourcesFooter(answer, sources);
+    return out.isEmpty() ? null : out.toString();
+  }
+
+  private static void emit(String piece, StringBuilder out, java.util.function.Consumer<String> sink) {
+    if (piece == null || piece.isEmpty()) return;
+    out.append(piece);
+    sink.accept(piece);
+  }
+
+  private interface LineHandler { void handle(String line) throws Exception; }
+
+  private static void readLines(java.io.InputStream body, LineHandler handler) throws java.io.IOException {
+    try (var reader = new java.io.BufferedReader(new java.io.InputStreamReader(body, java.nio.charset.StandardCharsets.UTF_8))) {
+      String line;
+      while ((line = reader.readLine()) != null) {
+        try {
+          handler.handle(line);
+        } catch (RuntimeException | java.io.IOException e) {
+          throw e;
+        } catch (Exception e) {
+          throw new IllegalStateException(e);
+        }
+      }
+    }
   }
 
   /** Lists the sources the answer actually cited, so students can find them in the course. */
